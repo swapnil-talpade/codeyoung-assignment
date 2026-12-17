@@ -1,0 +1,1543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trial class booking: technical design</title>
+<style>
+  :root {
+    --bg: #faf9f6;
+    --surface: #ffffff;
+    --ink: #1d1c1a;
+    --muted: #605d56;
+    --line: #e3dfd6;
+    --accent: #2b59c3;
+    --accent-soft: #e9effc;
+    --ok: #1c7347;
+    --ok-soft: #e4f3ea;
+    --warn: #8f5400;
+    --warn-soft: #fcf0d9;
+    --bad: #ad2a22;
+    --bad-soft: #fbe9e7;
+    --code-bg: #f2f0ea;
+    --radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #141519;
+      --surface: #1b1d23;
+      --ink: #eae8e3;
+      --muted: #a5a299;
+      --line: #2f323a;
+      --accent: #93b2ff;
+      --accent-soft: #1e2840;
+      --ok: #74d6a4;
+      --ok-soft: #15301f;
+      --warn: #f1bf6e;
+      --warn-soft: #33270f;
+      --bad: #ff9f96;
+      --bad-soft: #3a1b18;
+      --code-bg: #23262d;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 16px; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.62 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 1220px; margin: 0 auto; padding: 0 20px 96px; }
+  main { min-width: 0; max-width: 860px; }
+
+  /* Contents */
+  .toc { padding: 20px 0 4px; font-size: 0.92rem; }
+  .toc h2 { font-size: 0.74rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; border: 0; padding: 0; }
+  .toc ol { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 24px; }
+  .toc li { break-inside: avoid; }
+  .toc a { display: block; padding: 3px 0; color: var(--muted); text-decoration: none; }
+  .toc a:hover { color: var(--accent); }
+  .toc .num { display: inline-block; width: 1.9em; color: var(--muted); font-variant-numeric: tabular-nums; opacity: 0.75; }
+  @media (min-width: 1120px) {
+    .layout { grid-template-columns: 250px minmax(0, 1fr); column-gap: 56px; }
+    .toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; padding: 44px 0 24px; }
+    .toc ol { columns: 1; }
+  }
+
+  /* Type */
+  .doc-head { padding: 44px 0 8px; }
+  .eyebrow { font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent); font-weight: 600; margin: 0 0 10px; }
+  h1 { font-size: clamp(1.9rem, 4vw, 2.5rem); line-height: 1.15; letter-spacing: -0.015em; margin: 0 0 14px; text-wrap: balance; }
+  .lede { font-size: 1.12rem; color: var(--muted); margin: 0 0 16px; max-width: 62ch; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 0.84rem; }
+  .meta li { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 3px 12px; color: var(--muted); }
+  section { padding-top: 12px; }
+  h2 { font-size: 1.5rem; line-height: 1.25; letter-spacing: -0.01em; margin: 44px 0 14px; padding-top: 26px; border-top: 1px solid var(--line); text-wrap: balance; }
+  h2 .num { color: var(--accent); font-variant-numeric: tabular-nums; margin-right: 10px; font-weight: 600; }
+  h3 { font-size: 1.1rem; margin: 30px 0 8px; }
+  h4 { font-size: 0.8rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin: 22px 0 6px; }
+  p { margin: 0 0 14px; max-width: 72ch; }
+  ul, ol { margin: 0 0 14px; padding-left: 22px; max-width: 72ch; }
+  li { margin-bottom: 5px; }
+  a { color: var(--accent); text-underline-offset: 2px; }
+  strong { font-weight: 650; }
+  code, pre, kbd { font-family: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+  code { font-size: 0.875em; background: var(--code-bg); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  pre.code { background: var(--code-bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; overflow-x: auto; font-size: 0.84rem; line-height: 1.55; margin: 0 0 16px; }
+  pre.code code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
+  .c { color: var(--muted); }
+
+  /* Tables */
+  .table-wrap { overflow-x: auto; margin: 0 0 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 0.9rem; line-height: 1.5; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 13px; border-bottom: 1px solid var(--line); }
+  th { font-size: 0.74rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 600; white-space: nowrap; background: color-mix(in srgb, var(--code-bg) 55%, transparent); }
+  tr:last-child td { border-bottom: 0; }
+  td.nowrap, th.nowrap { white-space: nowrap; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+  /* Callouts */
+  .note { border: 1px solid var(--line); border-left: 4px solid var(--accent); background: var(--surface); border-radius: var(--radius); padding: 13px 16px; margin: 0 0 18px; max-width: 76ch; }
+  .note > :last-child { margin-bottom: 0; }
+  .note .label { display: block; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700; color: var(--accent); margin-bottom: 4px; }
+  .note.tradeoff { border-left-color: var(--warn); }
+  .note.tradeoff .label { color: var(--warn); }
+  .note.open { border-left-color: var(--bad); }
+  .note.open .label { color: var(--bad); }
+  .note.checked { border-left-color: var(--ok); }
+  .note.checked .label { color: var(--ok); }
+
+  .rules { counter-reset: rule; list-style: none; padding: 0; display: grid; gap: 8px; max-width: none; }
+  .rules li { counter-increment: rule; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 11px 14px 11px 48px; position: relative; margin: 0; }
+  .rules li::before { content: counter(rule); position: absolute; left: 14px; top: 11px; width: 22px; height: 22px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 0.8rem; font-weight: 700; display: grid; place-items: center; }
+
+  .pill { display: inline-block; font-size: 0.72rem; font-weight: 650; letter-spacing: 0.03em; border-radius: 999px; padding: 1px 9px; white-space: nowrap; }
+  .pill.ok { background: var(--ok-soft); color: var(--ok); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .pill.bad { background: var(--bad-soft); color: var(--bad); }
+  .pill.info { background: var(--accent-soft); color: var(--accent); }
+
+  /* Diagrams */
+  figure { margin: 0 0 20px; }
+  .diagram { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 14px; overflow-x: auto; }
+  pre.mermaid { margin: 0; text-align: center; font-size: 0.8rem; line-height: 1.5; color: var(--muted); }
+  pre.mermaid:not([data-processed]) { text-align: left; white-space: pre; }
+  /* Detailed diagrams keep a readable size on narrow screens and scroll sideways instead of shrinking. */
+  .diagram.wide pre.mermaid svg { min-width: 720px; }
+  figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 8px; max-width: 72ch; }
+  .diagram-fallback { display: none; font-size: 0.85rem; color: var(--warn); margin: 0 0 8px; }
+  .no-diagrams .diagram-fallback { display: block; }
+
+  /* Screen sketch */
+  .wire { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; max-width: 620px; margin: 0 0 10px; }
+  .wire-title { font-weight: 700; font-size: 1.1rem; margin: 0 0 4px; }
+  .wire-zone { font-size: 0.86rem; color: var(--muted); margin: 0 0 14px; }
+  .wire-zone u { color: var(--accent); text-decoration-style: dotted; }
+  .wire-dates { display: flex; gap: 6px; margin-bottom: 16px; overflow-x: auto; }
+  .wire-date { flex: 0 0 auto; width: 76px; text-align: center; border: 1px solid var(--line); border-radius: 9px; padding: 6px 4px; font-size: 0.8rem; line-height: 1.35; }
+  .wire-date b { display: block; font-size: 0.95rem; }
+  .wire-date small { color: var(--ok); font-size: 0.72rem; }
+  .wire-date.is-full small { color: var(--bad); }
+  .wire-date.is-selected { border-color: var(--accent); background: var(--accent-soft); }
+  .wire-group { font-size: 0.72rem; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); margin: 10px 0 6px; }
+  .wire-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; }
+  .wire-slot { border: 1px solid var(--line); border-radius: 8px; padding: 7px 4px; text-align: center; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+  .wire-slot.is-full { color: var(--muted); background: var(--code-bg); border-style: dashed; }
+  .wire-slot.is-full small { display: block; font-size: 0.68rem; }
+  .wire-slot.is-selected { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 650; }
+  @media (prefers-color-scheme: dark) { .wire-slot.is-selected { color: #10131b; } }
+  .wire-notice { margin-top: 14px; border-radius: 9px; background: var(--warn-soft); color: var(--ink); padding: 10px 12px; font-size: 0.86rem; }
+  .wire-notice b { color: var(--warn); }
+  .wire-notice span { display: inline-block; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 1px 10px; margin: 4px 4px 0 0; font-size: 0.82rem; }
+  .wire-day { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+  .wire-day-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 0.94rem; }
+  .wire-class { display: grid; grid-template-columns: 124px minmax(0, 1fr) auto; gap: 12px; align-items: start; border: 1px solid var(--line); border-radius: 9px; padding: 9px 12px; margin-bottom: 6px; font-size: 0.87rem; line-height: 1.45; }
+  .wire-class .t { font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .wire-class small { color: var(--muted); }
+  .wire-class .join { color: var(--accent); white-space: nowrap; text-decoration: underline dotted; }
+  @media (max-width: 540px) { .wire-class { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
+
+  footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 0.86rem; color: var(--muted); }
+  footer ul { padding-left: 18px; }
+
+  @media print {
+    body { background: #fff; font-size: 11pt; }
+    .toc { display: none; }
+    .layout { display: block; padding: 0; }
+    main { max-width: none; }
+    h2 { break-after: avoid; }
+    .table-wrap, .diagram, pre.code, .note, .wire { break-inside: avoid; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+
+<nav class="toc" aria-label="Contents">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#summary"><span class="num">1</span>Summary</a></li>
+    <li><a href="#requirements"><span class="num">2</span>Requirements map</a></li>
+    <li><a href="#scope"><span class="num">3</span>Scope and assumptions</a></li>
+    <li><a href="#prior-art"><span class="num">4</span>Prior art</a></li>
+    <li><a href="#architecture"><span class="num">5</span>Architecture</a></li>
+    <li><a href="#data-model"><span class="num">6</span>Data model</a></li>
+    <li><a href="#lifecycle"><span class="num">7</span>Booking lifecycle</a></li>
+    <li><a href="#slots"><span class="num">8</span>Slots and availability</a></li>
+    <li><a href="#assignment"><span class="num">9</span>Assignment and daily cap</a></li>
+    <li><a href="#concurrency"><span class="num">10</span>Two parents at once</a></li>
+    <li><a href="#duplicates"><span class="num">11</span>Duplicate bookings</a></li>
+    <li><a href="#timezones"><span class="num">12</span>Time zone strategy</a></li>
+    <li><a href="#dst"><span class="num">13</span>DST and boundary cases</a></li>
+    <li><a href="#api"><span class="num">14</span>API contract</a></li>
+    <li><a href="#ux"><span class="num">15</span>Screens and states</a></li>
+    <li><a href="#testing"><span class="num">16</span>Testing</a></li>
+    <li><a href="#deferred"><span class="num">17</span>Deferred work</a></li>
+    <li><a href="#decisions"><span class="num">18</span>Decisions to confirm</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<header class="doc-head">
+  <p class="eyebrow">Codeyoung · Senior Full Stack assignment</p>
+  <h1>Trial class booking: technical design</h1>
+  <p class="lede">How a parent in the US or UK books a one-hour trial class with one of ten India-based mentors, and how the system stays correct across time zones, clock changes, a two-class daily cap and simultaneous bookings.</p>
+  <ul class="meta">
+    <li>Draft for review</li>
+    <li>17 December 2026</li>
+    <li>Nothing is built yet</li>
+  </ul>
+</header>
+
+<!-- 1 -->
+<section id="summary">
+  <h2><span class="num">1</span>Summary</h2>
+  <p>A parent picks a time in their own time zone. The system assigns an available mentor, creates a class link, and shows each side the time on their own clock. Version 1 has two parts: the parent's booking flow (choose a time zone, pick a slot, enter details, see the confirmation) and a read-only dashboard where a mentor sees their classes in India time.</p>
+  <p><strong>Stack:</strong> React, Vite and TypeScript in the browser; FastAPI and SQLAlchemy on the server; SQLite for storage.</p>
+
+  <h3>The six rules the design rests on</h3>
+  <ol class="rules">
+    <li><strong>Instants are stored in UTC and zones are stored as IANA names</strong> such as <code>America/New_York</code>. No fixed offsets and no abbreviations are stored or computed with.</li>
+    <li><strong>The server does every time zone conversion.</strong> The browser displays what it is given, so one time zone database decides everything and one test suite covers it.</li>
+    <li><strong>Parents choose instants, never wall-clock times.</strong> A local time that does not exist, or exists twice, cannot be submitted.</li>
+    <li><strong>The two-class cap is counted on the mentor's calendar day in India</strong>, by class start time.</li>
+    <li><strong>The database guarantees the invariants.</strong> Unique indexes make a double-booked mentor or a third class in a day impossible, even if the application check were wrong.</li>
+    <li><strong>"Fully booked" is a designed state.</strong> Ten mentors at two classes each is 20 seats a day against about 20 parents a day, so the system runs at capacity.</li>
+  </ol>
+
+  <div class="note open">
+    <span class="label">Needs your call</span>
+    <p>Eight defaults were chosen without asking. They are collected in <a href="#decisions">section 18</a>, each with a recommendation.</p>
+  </div>
+</section>
+
+<!-- 2 -->
+<section id="requirements">
+  <h2><span class="num">2</span>Requirements map</h2>
+  <p>Each line of the brief, and where this design answers it.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>The brief asks for</th><th>Design answer</th><th>Section</th></tr></thead>
+      <tbody>
+        <tr><td>Local times shown to each user</td><td>Every booking is rendered twice by the server: in the parent's zone and in the mentor's zone</td><td class="nowrap"><a href="#timezones">12</a></td></tr>
+        <tr><td>Correct DST, no fixed offsets for US/UK</td><td>IANA zone names and the tz database; every 2027 transition case worked through and tested</td><td class="nowrap"><a href="#dst">13</a></td></tr>
+        <tr><td>Assign an available mentor</td><td>Three-condition eligibility filter, then the least-loaded mentor</td><td class="nowrap"><a href="#assignment">9</a></td></tr>
+        <tr><td>Dummy class link</td><td>Built from the booking's random public id</td><td class="nowrap"><a href="#api">14</a></td></tr>
+        <tr><td>Maximum 2 classes per mentor per day</td><td>Counted per mentor-local day; enforced by a unique index on a "seat" column</td><td class="nowrap"><a href="#data-model">6</a>, <a href="#assignment">9</a></td></tr>
+        <tr><td>Friendly "no availability" with alternatives</td><td>Full slots are shown and explained; the nearest open times are offered; the 409 response carries alternatives</td><td class="nowrap"><a href="#slots">8</a>, <a href="#ux">15</a></td></tr>
+        <tr><td>Two parents booking the same slot together</td><td>One write transaction at a time, a re-check inside it, and unique indexes as the backstop</td><td class="nowrap"><a href="#concurrency">10</a></td></tr>
+        <tr><td>No ambiguous time displays</td><td>Abbreviation, UTC offset and place together; month names instead of numeric dates</td><td class="nowrap"><a href="#timezones">12</a></td></tr>
+        <tr><td>Mentor receives the booking in their own time, with the class link</td><td>A mentor dashboard lists each class in the mentor's zone with its link; the same message is also written to the server log</td><td class="nowrap"><a href="#timezones">12</a>, <a href="#ux">15</a></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 3 -->
+<section id="scope">
+  <h2><span class="num">3</span>Scope and assumptions</h2>
+  <h3>In version 1</h3>
+  <ul>
+    <li>Time zone detected from the browser, changeable by the parent.</li>
+    <li>A 14-day date strip and a slot list in the parent's local time.</li>
+    <li>A details form: parent name, email, child's name, grade (optional).</li>
+    <li>Automatic mentor assignment and a dummy class link.</li>
+    <li>A confirmation page with its own URL, showing the time, the mentor and the link.</li>
+    <li>Explained "fully booked" states with alternatives at every step.</li>
+    <li>A read-only mentor dashboard: pick a mentor, see their classes in India time, each day's count against the cap, and the class links.</li>
+    <li>Seed data: ten mentors in three India-based shifts.</li>
+  </ul>
+
+  <h3>Assumptions</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Assumption</th><th>Value</th><th>Reason</th><th>Setting</th></tr></thead>
+      <tbody>
+        <tr><td>Class length</td><td>60 minutes</td><td>One length keeps every slot on one grid, which makes overlap a simple equality check</td><td><code>SLOT_MINUTES</code></td></tr>
+        <tr><td>Minimum notice</td><td>2 hours</td><td>A mentor on a night shift needs warning before a class appears</td><td><code>MIN_NOTICE_MINUTES</code></td></tr>
+        <tr><td>Booking horizon</td><td>14 days</td><td>Far enough to plan, short enough that time zone rule changes are not a risk</td><td><code>HORIZON_DAYS</code></td></tr>
+        <tr><td>Daily cap</td><td>2 classes</td><td>From the brief</td><td><code>MAX_CLASSES_PER_DAY</code></td></tr>
+        <tr><td>What "day" means for the cap</td><td>The mentor's calendar date at class start</td><td>The cap protects the mentor's workload, so it follows the mentor's calendar</td><td>One function</td></tr>
+        <tr><td>Identity</td><td>No login; a parent is their email address</td><td>The brief does not ask for accounts</td><td>n/a</td></tr>
+        <tr><td>Mentor access</td><td>No login; a mentor is picked from a list</td><td>The dashboard is there to show mentor-local times and the cap, not to secure them (<a href="#decisions">decision 2</a>)</td><td>n/a</td></tr>
+        <tr><td>Repeat bookings</td><td>One upcoming class per email</td><td>A trial is a one-off; stops accidental double bookings</td><td>n/a</td></tr>
+        <tr><td>Mentor location</td><td><code>Asia/Kolkata</code> in seed data</td><td>From the brief; the zone is a column, not a constant, so a mentor elsewhere works</td><td>Seed data</td></tr>
+        <tr><td>Notifications</td><td>Shown on the confirmation page and the mentor dashboard; messages are logged, not emailed</td><td>The brief asks for a dummy link, not a mail integration</td><td>n/a</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Everything left out of version 1 is listed in <a href="#deferred">section 17</a> with what is already in place for it.</p>
+</section>
+
+<!-- 4 -->
+<section id="prior-art">
+  <h2><span class="num">4</span>Prior art</h2>
+  <p>How established scheduling products handle the same four problems, checked against their own documentation on 17 December 2026, and what this design takes from each.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Problem</th><th>What existing products do</th><th>What this design does</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>Which time zone to show</td>
+          <td>Calendly detects the invitee's time zone automatically and offers a dropdown to change it.</td>
+          <td>Same: detect, show the zone by name, let the parent change it.</td>
+        </tr>
+        <tr>
+          <td>Which team member takes the meeting</td>
+          <td>Calendly's round robin offers "optimize for availability" (a time is shown if at least one teammate is free) or "equal distribution" (a teammate three meetings ahead is hidden until others catch up). Cal.com offers "maximize availability" or "load balancing".</td>
+          <td>Availability first: a slot is open if any mentor can take it. Among those who can, the least-loaded mentor is chosen. The hard cap of two a day keeps the spread nearly even anyway.</td>
+        </tr>
+        <tr>
+          <td>Per-day limits</td>
+          <td>Cal.com's booking limits remove the remaining slots for the period once the limit is reached.</td>
+          <td>A mentor at the cap is excluded for that day. The slot stays visible as "fully booked" with alternatives, because the brief asks for an explained state, not a missing one.</td>
+        </tr>
+        <tr>
+          <td>Holding a slot during checkout</td>
+          <td>Cal.com exposes a reserve-slot API. OnceHub places a temporary calendar entry when a guest selects a time.</td>
+          <td>Skipped. At about 20 bookings a day a collision is rare, and the failure path is a clear message with alternatives. A hold adds an expiry state and cleanup for little gain.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Sources are linked at the <a href="#sources">end of the document</a>.</p>
+</section>
+
+<!-- 5 -->
+<section id="architecture">
+  <h2><span class="num">5</span>Architecture</h2>
+  <figure>
+    <div class="diagram wide">
+      <p class="diagram-fallback">Diagrams need an internet connection to render. The diagram source is shown instead.</p>
+<pre class="mermaid">
+flowchart LR
+    UI["React app in the browser"]
+    subgraph SRV["FastAPI process"]
+        direction TB
+        API["API layer"]
+        SVC["Services"]
+        DOM["Domain, pure functions"]
+        REPO["Repositories"]
+        API --> SVC
+        SVC --> DOM
+        SVC --> REPO
+    end
+    DB[("SQLite file")]
+    UI -- "JSON over HTTP" --> API
+    REPO --> DB
+</pre>
+    </div>
+    <figcaption>One process and one database file. Dependencies point inward: the domain layer imports nothing from the layers around it.</figcaption>
+  </figure>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Layer</th><th>Owns</th><th>Never does</th></tr></thead>
+      <tbody>
+        <tr><td class="nowrap"><strong>API</strong></td><td>Routes, request and response schemas, the error envelope, dependency wiring (session, clock)</td><td>Run SQL or contain booking rules</td></tr>
+        <tr><td class="nowrap"><strong>Services</strong></td><td>Use cases: list slots, create a booking, show a mentor's schedule, send notifications. The only layer that opens a transaction</td><td>Know about HTTP</td></tr>
+        <tr><td class="nowrap"><strong>Domain</strong></td><td>Pure functions: time zone helpers, slot generation, the assignment rule</td><td>Touch the database, read the clock, or do I/O</td></tr>
+        <tr><td class="nowrap"><strong>Repositories</strong></td><td>All queries, returning model objects</td><td>Decide anything</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>The split exists for one reason: the hard logic (time zones, slot generation, assignment) is pure, so it can be tested with plain function calls and fixed dates, without a database or a server. The current time comes from an injected clock, which is what lets tests and reviewers run the system "as if" it were the week of a clock change.</p>
+
+  <h3>Repository layout</h3>
+<pre class="code"><code>backend/
+  app/
+    api/            <span class="c"># slots.py, bookings.py, mentors.py, health.py, deps.py, errors.py</span>
+    services/       <span class="c"># availability.py, booking.py, mentor_schedule.py, notifications.py</span>
+    domain/         <span class="c"># timeutils.py, slots.py, assignment.py, clock.py, errors.py  (pure)</span>
+    repositories/   <span class="c"># mentors.py, parents.py, bookings.py</span>
+    models.py  schemas.py  db.py  config.py  seed.py  main.py
+  tests/            <span class="c"># unit/, api/, concurrency/</span>
+frontend/
+  src/
+    api/            <span class="c"># typed client, response types</span>
+    features/booking/   <span class="c"># the parent's flow: slot picker, details form, confirmation</span>
+    features/mentor/    <span class="c"># the mentor dashboard</span>
+    lib/            <span class="c"># wall-clock formatting, time zone list</span>
+docs/tech-design.html
+README.md  TRANSCRIPT.md  Makefile  .env.example</code></pre>
+
+  <h3>Why this stack</h3>
+  <ul>
+    <li><strong>FastAPI:</strong> request validation through Pydantic and generated OpenAPI docs at <code>/docs</code>, which covers the brief's API documentation requirement.</li>
+    <li><strong>SQLite:</strong> a reviewer clones and runs, with no database to install. It allows one writer at a time, which makes the critical section simple, and every constraint used here also exists in PostgreSQL.</li>
+    <li><strong>No date library in the browser:</strong> the server sends display-ready local times, so the frontend needs none.</li>
+  </ul>
+</section>
+
+<!-- 6 -->
+<section id="data-model">
+  <h2><span class="num">6</span>Data model</h2>
+  <figure>
+    <div class="diagram wide">
+      <p class="diagram-fallback">Diagrams need an internet connection to render. The diagram source is shown instead.</p>
+<pre class="mermaid">
+erDiagram
+    mentors ||--o{ availability_rules : "works during"
+    mentors ||--o{ bookings : "is assigned"
+    parents ||--o{ bookings : "makes"
+
+    mentors {
+        int id PK
+        text name
+        text email UK
+        text timezone "IANA name, Asia/Kolkata in seed data"
+        text bio
+        bool active
+    }
+    availability_rules {
+        int id PK
+        int mentor_id FK
+        int weekday "0 Mon to 6 Sun, mentor calendar"
+        time start_time "mentor wall clock"
+        time end_time "mentor wall clock"
+    }
+    parents {
+        int id PK
+        text email UK "trimmed and lower-cased"
+        text name
+        text timezone "last zone used"
+        datetime created_at
+    }
+    bookings {
+        int id PK
+        text public_id UK "random, the only id in URLs"
+        int parent_id FK
+        int mentor_id FK
+        text child_name
+        int child_grade "optional"
+        datetime start_utc "instant, on the hourly grid"
+        datetime end_utc
+        text parent_timezone "zone the parent booked in"
+        text mentor_timezone "mentor zone at booking time"
+        date mentor_local_date "India date of start, for the cap"
+        int capacity_seq "seat 1 or 2 of that day"
+        text status "CONFIRMED or CANCELLED"
+        text class_link
+        text idempotency_key UK
+        datetime created_at
+        datetime cancelled_at "null until cancelled"
+    }
+</pre>
+    </div>
+    <figcaption>Four tables. There is no slots table: slots are computed from rules and bookings on each request.</figcaption>
+  </figure>
+
+  <h3>Relationships</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Relationship</th><th>Cardinality</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td class="nowrap">mentor → availability rules</td><td class="nowrap">one to many</td><td>A mentor's weekly working hours, written in the mentor's own wall-clock time. A rule belongs to exactly one mentor and is deleted with them.</td></tr>
+        <tr><td class="nowrap">mentor → bookings</td><td class="nowrap">one to many</td><td>The system assigns the mentor; the parent never chooses one. At most one confirmed booking per instant and two per local day.</td></tr>
+        <tr><td class="nowrap">parent → bookings</td><td class="nowrap">one to many</td><td>A parent can have many bookings over time (past, cancelled) but only one that is confirmed and still upcoming.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Constraints that carry the correctness</h3>
+<pre class="code"><code><span class="c">-- 1. A mentor cannot hold two confirmed classes at the same instant</span>
+CREATE UNIQUE INDEX uq_booking_mentor_slot
+  ON bookings (mentor_id, start_utc)
+  WHERE status = 'CONFIRMED';
+
+<span class="c">-- 2. A mentor has two seats per local day; each confirmed booking takes seat 1 or 2</span>
+CREATE UNIQUE INDEX uq_booking_mentor_day_seat
+  ON bookings (mentor_id, mentor_local_date, capacity_seq)
+  WHERE status = 'CONFIRMED';
+<span class="c">--    with CHECK (capacity_seq IN (1, 2)) on the column</span>
+
+<span class="c">-- 3. A retried request cannot create a second row</span>
+CREATE UNIQUE INDEX uq_booking_idempotency ON bookings (idempotency_key);</code></pre>
+
+  <div class="note">
+    <span class="label">Why a seat column</span>
+    <p>"At most two rows" cannot be written as a unique constraint. "Seat 1 and seat 2 can each be taken once" can. Each booking records which of the mentor's two daily seats it occupies, and the index does the rest. A third insert has no free seat number and is rejected by the database itself.</p>
+  </div>
+
+  <ul>
+    <li><strong>The indexes are partial</strong> (<code>WHERE status = 'CONFIRMED'</code>), so cancelling a booking frees its slot and its seat without deleting the row.</li>
+    <li><strong>The cap lives in two places:</strong> the <code>MAX_CLASSES_PER_DAY</code> setting and the seat check. Raising the cap means changing both together.</li>
+    <li><strong>Same start time is enough to detect overlap</strong> because every class is 60 minutes on one hourly grid. If class lengths ever vary, this becomes a range check (in PostgreSQL, an exclusion constraint).</li>
+    <li><strong><code>mentor_local_date</code> is derived</strong> from <code>start_utc</code> and the mentor's zone at insert time. It is stored so the cap can be a plain index.</li>
+    <li><strong>Both zones are copied onto the booking.</strong> The confirmation always uses the zone the parent booked in, even if their profile later changes.</li>
+    <li><strong>Child details live on the booking</strong>, not in their own table. Nothing else refers to a child.</li>
+    <li><strong>Not enforced by the database:</strong> "one upcoming booking per parent" depends on the current time, which an index cannot express. It is checked inside the write transaction (<a href="#duplicates">section 11</a>).</li>
+  </ul>
+</section>
+
+<!-- 7 -->
+<section id="lifecycle">
+  <h2><span class="num">7</span>Booking lifecycle</h2>
+  <figure>
+    <div class="diagram">
+      <p class="diagram-fallback">Diagrams need an internet connection to render. The diagram source is shown instead.</p>
+<pre class="mermaid">
+stateDiagram-v2
+    state "Browsing slots" as Browsing
+    state "Slot selected" as Selected
+    state "Submitting" as Submitting
+    state "CONFIRMED" as Confirmed
+    state "COMPLETED (derived)" as Completed
+    state "CANCELLED (deferred)" as Cancelled
+    [*] --> Browsing
+    Browsing --> Selected: picks a slot
+    Selected --> Browsing: changes date or zone
+    Selected --> Submitting: submits details
+    Submitting --> Confirmed: 201 mentor assigned
+    Submitting --> Selected: 409 slot taken
+    Submitting --> Browsing: 409 already booked
+    Confirmed --> Completed: end time passes
+    Confirmed --> Cancelled: parent cancels
+    Completed --> [*]
+    Cancelled --> [*]
+</pre>
+    </div>
+    <figcaption>The first three states live only in the browser. A row exists from CONFIRMED onward.</figcaption>
+  </figure>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>State</th><th>Stored?</th><th>What it means</th></tr></thead>
+      <tbody>
+        <tr><td class="nowrap">Browsing, selected, submitting</td><td>No</td><td>The parent is choosing. Nothing is reserved on the server, so an abandoned form costs nothing and needs no cleanup.</td></tr>
+        <tr><td class="nowrap"><code>CONFIRMED</code></td><td>Yes</td><td>A mentor is assigned and a class link exists. The booking occupies one mentor slot and one daily seat.</td></tr>
+        <tr><td class="nowrap"><code>COMPLETED</code></td><td>Derived</td><td>A confirmed booking whose end time has passed. Computed when read, so no background job is needed to move bookings along.</td></tr>
+        <tr><td class="nowrap"><code>CANCELLED</code></td><td>Yes</td><td>Frees the slot and the seat. The status and indexes exist in v1; the cancel screen and endpoint are deferred.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>What happens inside <code>POST /api/bookings</code></h3>
+  <ol>
+    <li><strong>Validate the request.</strong> The time zone must be a real IANA zone, <code>start_utc</code> must carry an offset, the email must be well formed, names must not be empty.</li>
+    <li><strong>Open a write transaction</strong> with <code>BEGIN IMMEDIATE</code>. From here to commit, no other booking can be written. The clock is read once the lock is held.</li>
+    <li><strong>Check the idempotency key.</strong> If a booking with this key exists, return it and stop. This comes before the slot's own rules, so a retry of a request that succeeded gets its booking back even when the slot has since moved inside the notice period.</li>
+    <li><strong>Check the slot itself.</strong> It must sit on the hourly grid, start at least two hours from now, and start less than 14 days from now. Otherwise stop with <code>SLOT_NOT_BOOKABLE</code>.</li>
+    <li><strong>Look up the parent</strong> by email. If they already have a confirmed class that has not ended, stop with <code>ALREADY_BOOKED</code>.</li>
+    <li><strong>List eligible mentors</strong> for the slot (<a href="#assignment">section 9</a>). If there are none, because every mentor is taken or because none works then, stop with <code>SLOT_UNAVAILABLE</code> and the nearest alternatives.</li>
+    <li><strong>Choose a mentor and a seat</strong>, create or update the parent row, generate the public id and class link, insert the booking. A request that fails leaves no parent row behind.</li>
+    <li><strong>Commit.</strong> If a unique index rejects the insert, roll back and retry from step 2, at most three times.</li>
+    <li><strong>After the commit</strong>, render the parent's and the mentor's messages and log them. A failure here is logged and never undoes the booking. The mentor dashboard reads bookings directly, so the class shows there either way.</li>
+    <li><strong>Respond 201</strong> with the booking.</li>
+  </ol>
+
+  <div class="note tradeoff">
+    <span class="label">Trade-off: no pending or hold state</span>
+    <p>The slot is not reserved while the parent types. Two parents can fill in the form for the last seat, and the second to submit is told it was just taken and offered the closest open times. At this volume that is rare, and a hold would add an expiry timer, a cleanup path and a new way for seats to be stuck. If abandoned holds were ever worth the cost, the place for them is a <code>HELD</code> status with an expiry time, included in the same indexes.</p>
+  </div>
+</section>
+
+<!-- 8 -->
+<section id="slots">
+  <h2><span class="num">8</span>Slots and availability</h2>
+  <h3>One global grid</h3>
+  <p>A slot is a 60-minute interval starting on a UTC hour. Every mentor's working hours are laid over this one grid; a slot belongs to a mentor if it fits entirely inside one of their working windows.</p>
+  <p>India is UTC+5:30, so mentor windows start on the half hour (18:30, 00:30) and line up with whole hours for parents in every US zone, the UK and Ireland.</p>
+
+  <h3>From rules to slots</h3>
+  <p>An availability rule is "on this weekday, from this time to this time, on the mentor's own clock". To list slots for a date range the server:</p>
+  <ol>
+    <li>Turns the parent's local dates into a UTC range, midnight to midnight in the parent's zone.</li>
+    <li>For each mentor, places their rules on each of their local dates in that range and converts the window ends to UTC using the tz database.</li>
+    <li>Keeps the grid slots that fit inside a window, are at least two hours away and within 14 days.</li>
+    <li>Marks each slot using the confirmed bookings in the range, loaded in one query.</li>
+  </ol>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Slot status</th><th>Condition</th><th>Shown as</th></tr></thead>
+      <tbody>
+        <tr><td><span class="pill ok">available</span></td><td>At least one mentor is eligible</td><td>A selectable time</td></tr>
+        <tr><td><span class="pill warn">full</span></td><td>Mentors work at this time, but each is already teaching then or has reached two classes that day</td><td>Disabled, labelled "Fully booked", with the nearest open times</td></tr>
+        <tr><td>not listed</td><td>No mentor works at this time, or it is too soon or too far ahead</td><td>Nothing</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>Nothing is pre-generated or cached. Ten mentors over 14 days is a few hundred candidate slots, computed in memory per request. Because availability is always derived from the bookings table, it cannot drift out of date.</p>
+
+  <h3>Seed shifts</h3>
+  <p>Shifts are cut at India midnight, so every class in a shift starts on the same India date. Local times below are for winter (December to mid-March); they move an hour later for parents once their clocks go forward.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Shift</th><th>India time</th><th>UTC</th><th>London</th><th>New York</th><th>Los Angeles</th><th>Mentors, seats a day</th></tr></thead>
+      <tbody>
+        <tr><td>Evening</td><td class="nowrap">18:30–00:30</td><td class="nowrap">13:00–19:00</td><td class="nowrap">1–7 PM</td><td class="nowrap">8 AM–2 PM</td><td class="nowrap">5–11 AM</td><td class="nowrap">3 mentors, 6 seats</td></tr>
+        <tr><td>Night</td><td class="nowrap">00:30–05:30</td><td class="nowrap">19:00–00:00</td><td class="nowrap">7 PM–12 AM</td><td class="nowrap">2–7 PM</td><td class="nowrap">11 AM–4 PM</td><td class="nowrap">4 mentors, 8 seats</td></tr>
+        <tr><td>Early morning</td><td class="nowrap">05:30–10:30</td><td class="nowrap">00:00–05:00</td><td class="nowrap">12–5 AM</td><td class="nowrap">7 PM–12 AM</td><td class="nowrap">4–9 PM</td><td class="nowrap">3 mentors, 6 seats</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Days off are staggered across mentors so every day of the week has cover. After-school hours in the UK (4 to 8 PM) fall across the evening and night shifts; US East Coast after-school hours fall across the night and early-morning shifts; the West Coast is served by the early-morning shift alone.</p>
+
+  <div class="note">
+    <span class="label">What the numbers say</span>
+    <p>Seats are not interchangeable. A West Coast parent who wants a weekday evening is competing for the six seats of three mentors, not for twenty. The shift split is the real capacity lever, and it lives in seed data where it is easy to change.</p>
+  </div>
+</section>
+
+<!-- 9 -->
+<section id="assignment">
+  <h2><span class="num">9</span>Mentor assignment and the daily cap</h2>
+  <h3>Who is eligible for a slot</h3>
+  <p>A mentor can take a slot when all three hold:</p>
+  <ol>
+    <li>One of their working windows covers the whole slot.</li>
+    <li>They have no confirmed booking starting at that instant.</li>
+    <li>They have fewer than two confirmed bookings on the India date the class starts on.</li>
+  </ol>
+
+  <h3>Who gets it</h3>
+  <p>Among eligible mentors, in order:</p>
+  <ol>
+    <li>Fewest confirmed classes on that India date.</li>
+    <li>Fewest upcoming confirmed classes overall.</li>
+    <li>Lowest id, so the result is deterministic and testable.</li>
+  </ol>
+  <p>Spreading classes keeps the largest number of mentors under the cap, and a slot stays open as long as any one mentor can take it. It also shares the work fairly.</p>
+
+  <h3>Reaching the cap</h3>
+  <p>When a mentor's second class of the day is confirmed, they drop out of eligibility for every other slot that starts on that India date. A slot turns "fully booked" at the moment its last eligible mentor is taken or capped. Nothing is updated to make this happen: the next slots request simply computes it from the bookings. The mentor dashboard shows the same count beside each day, such as "2 of 2 classes".</p>
+
+  <div class="note checked">
+    <span class="label">Worked example: where the day turns over</span>
+    <p>Take Tuesday 16 March 2027. The slot at 18:00 UTC starts at 11:30 PM on Tuesday in India; the slot at 19:00 UTC starts at 12:30 AM on Wednesday. They count against different days. For a parent in New York both are Tuesday afternoon (2 PM and 3 PM EDT), and for a parent in London both are Tuesday evening (6 PM and 7 PM GMT). The parent's date never decides the cap.</p>
+  </div>
+
+  <div class="note tradeoff">
+    <span class="label">Consequence of counting by calendar day</span>
+    <p>If a mentor's hours crossed India midnight, say 22:30 to 02:30, the calendar-day rule would allow two classes before midnight and two after: four in a row. The seed shifts are cut at midnight so this cannot occur in v1. The general fix is a "working day" that rolls over at a set hour such as noon India time. Because the cap's day is computed by one function, that is a one-constant change. See <a href="#decisions">decision 1</a>.</p>
+  </div>
+
+  <div class="note tradeoff">
+    <span class="label">Limit of the assignment rule</span>
+    <p>Least-loaded is a greedy choice and can strand capacity when mentors' hours differ: it may give a flexible mentor a slot that a less flexible one could have taken. A scarcity-aware rule (prefer the mentor with the fewest other open slots that day) would do better. With uniform shifts the two rules pick the same mentor, so the simpler one is used.</p>
+  </div>
+</section>
+
+<!-- 10 -->
+<section id="concurrency">
+  <h2><span class="num">10</span>Two parents at once</h2>
+  <p>The booking endpoint is an ordinary (non-async) function, which FastAPI runs in a thread pool. Two requests each get their own thread and database connection, so two bookings really can be in flight together. The danger is the classic one: both read "one seat left", both insert.</p>
+
+  <h3>Three layers of protection</h3>
+  <ol>
+    <li><strong>One write transaction at a time.</strong> The booking transaction opens with <code>BEGIN IMMEDIATE</code>, which takes SQLite's write lock before anything is read. A second booking waits its turn, for up to five seconds.</li>
+    <li><strong>The decision is made inside the lock.</strong> Availability on the page is advice. Eligibility is re-read inside the transaction, so the second parent sees the first parent's booking.</li>
+    <li><strong>Unique indexes as the backstop.</strong> If the application check were ever wrong, the insert fails, the transaction rolls back, and the attempt is retried with fresh data.</li>
+  </ol>
+
+  <h3>Case A: both can be served</h3>
+  <figure>
+    <div class="diagram wide">
+      <p class="diagram-fallback">Diagrams need an internet connection to render. The diagram source is shown instead.</p>
+<pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant A as Parent A
+    participant B as Parent B
+    participant API as FastAPI
+    participant DB as SQLite
+    Note over A,DB: Both parents see 5 PM as available. Two mentors are free.
+    A->>API: POST /bookings for 5 PM
+    B->>API: POST /bookings for 5 PM
+    API->>DB: A takes the write lock
+    API->>DB: B asks for the write lock and waits
+    API->>DB: A reads eligible mentors, picks Ananya, inserts, commits
+    API-->>A: 201 confirmed with Ananya
+    Note over API,DB: Lock released. B continues.
+    API->>DB: B reads eligible mentors, picks Rohan, inserts, commits
+    API-->>B: 201 confirmed with Rohan
+</pre>
+    </div>
+    <figcaption>Both succeed, with different mentors. Neither parent notices the other.</figcaption>
+  </figure>
+
+  <h3>Case B: one seat left</h3>
+  <figure>
+    <div class="diagram wide">
+      <p class="diagram-fallback">Diagrams need an internet connection to render. The diagram source is shown instead.</p>
+<pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant A as Parent A
+    participant B as Parent B
+    participant API as FastAPI
+    participant DB as SQLite
+    Note over A,DB: Both parents see 5 PM as available. One mentor is free.
+    A->>API: POST /bookings for 5 PM
+    B->>API: POST /bookings for 5 PM
+    API->>DB: A takes the write lock
+    API->>DB: B asks for the write lock and waits
+    API->>DB: A reads eligible mentors, picks Ananya, inserts, commits
+    API-->>A: 201 confirmed with Ananya
+    Note over API,DB: Lock released. B continues.
+    API->>DB: B reads eligible mentors and finds none
+    API->>DB: B rolls back and looks up the nearest open slots
+    API-->>B: 409 SLOT_UNAVAILABLE with alternatives
+</pre>
+    </div>
+    <figcaption>Exactly one booking is created. Parent B is offered the closest open times and can take one with a single click.</figcaption>
+  </figure>
+
+  <h3>Case C: different slots, same mentor's last seat of the day</h3>
+  <p>Parent A books 2 PM and parent B books 4 PM. One mentor could take either, and has one seat left today. The transactions run one after the other: A gets the mentor; B's eligibility check now excludes that mentor, so B gets another mentor or, if none, the same 409 with alternatives. Even if both had somehow chosen the same mentor, both inserts would claim the same seat number and the second would be rejected.</p>
+
+  <div class="note">
+    <span class="label">Why <code>BEGIN IMMEDIATE</code> and not a plain transaction</span>
+    <p>A plain SQLite transaction takes the write lock only at its first write. Two such transactions can both read "one seat left", and when the second tries to write, SQLite fails it with a busy error instead of making it wait. Taking the lock up front turns that failure into a short queue.</p>
+  </div>
+
+  <h3>If this moved to PostgreSQL</h3>
+  <p>The three indexes carry over unchanged. The global write lock would be replaced by row locks on the candidate mentors (<code>SELECT … FOR UPDATE</code>), so bookings for different mentors would no longer queue behind each other. Variable class lengths would use an exclusion constraint on the mentor and time range.</p>
+
+  <h3>How it is tested</h3>
+  <ul>
+    <li>Twenty threads race for the last seat of a slot: exactly one succeeds and nineteen receive <code>SLOT_UNAVAILABLE</code>.</li>
+    <li>A randomized storm of bookings across slots and days: afterwards no mentor has more than two confirmed classes on any India date and no mentor has two at the same instant.</li>
+    <li>A third booking inserted directly, bypassing the service, is rejected by the database.</li>
+  </ul>
+</section>
+
+<!-- 11 -->
+<section id="duplicates">
+  <h2><span class="num">11</span>Duplicate bookings</h2>
+  <p>"Duplicate" covers three different problems with three different answers.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Problem</th><th>Cause</th><th>Answer</th></tr></thead>
+      <tbody>
+        <tr><td>The same request arrives twice</td><td>Double click, a retry after a timeout, a lost response</td><td>Idempotency key</td></tr>
+        <tr><td>The same parent books a second trial</td><td>Forgot they booked, or the page was open in two tabs</td><td>One upcoming class per email</td></tr>
+        <tr><td>The same mentor is given two classes at one time</td><td>Concurrent bookings</td><td>Unique index (<a href="#concurrency">section 10</a>)</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>The same request twice</h3>
+  <p>When the details form opens, the browser creates a random key and sends it as the <code>Idempotency-Key</code> header on every attempt for that slot. The key is stored on the booking under a unique index.</p>
+  <ul>
+    <li>A repeat with the same key returns the original booking with status 200. The parent sees their confirmation, not an error.</li>
+    <li>A new key is made whenever the parent picks a different slot.</li>
+    <li>The same key arriving with a different slot or email is a client bug and is rejected with 422.</li>
+    <li>The submit button is disabled while a request is in flight. That handles the double click; the key handles everything else.</li>
+  </ul>
+  <p>This matters most when the first request succeeded but the response never arrived. Without the key, the retry would hit the "already booked" rule and the parent would be told they have a class they were never shown.</p>
+
+  <h3>The same parent twice</h3>
+  <p>A parent is identified by their email, trimmed and lower-cased. Inside the write transaction the service checks for a confirmed booking for that parent whose end time has not passed. If there is one, the request stops with <code>ALREADY_BOOKED</code>.</p>
+  <ul>
+    <li>After the class has taken place, the same email can book again.</li>
+    <li>The response says only that an upcoming class exists. It does not include the time, the mentor or the link, because anyone can type anyone's email.</li>
+    <li>Email aliases (dots and plus-suffixes in Gmail addresses) are not collapsed. Doing so reliably needs per-provider rules.</li>
+  </ul>
+
+  <div class="note tradeoff">
+    <span class="label">Known gaps without login</span>
+    <p>The <code>ALREADY_BOOKED</code> message still confirms that an email has a booking. And with the cancel flow deferred, a parent who wants a different time has no self-service route in v1. Both are acceptable for a demo; the fix for both is the manage link in <a href="#deferred">section 17</a>. The mentor dashboard is open to any visitor for the same reason (<a href="#decisions">decision 2</a>).</p>
+  </div>
+</section>
+
+<!-- 12 -->
+<section id="timezones">
+  <h2><span class="num">12</span>Time zone strategy</h2>
+  <h3>Principles</h3>
+  <ol>
+    <li><strong>An instant is stored in UTC.</strong> <code>start_utc</code> and <code>end_utc</code> are the only source of truth for when a class happens.</li>
+    <li><strong>A zone is stored as an IANA name.</strong> <code>America/New_York</code> knows its own history of clock changes. An offset such as <code>-05:00</code> or an abbreviation such as <code>EST</code> does not, and is never stored.</li>
+    <li><strong>Recurring hours are wall-clock time plus a zone; each occurrence is an instant.</strong> "Mentor works 18:30 to 00:30" is kept as written and converted per date.</li>
+    <li><strong>The server converts; the browser displays.</strong></li>
+    <li><strong>The browser sends instants back.</strong> The booking request carries <code>start_utc</code>, copied from the slot the parent clicked.</li>
+    <li><strong>Arithmetic happens in UTC.</strong> Adding 60 minutes, comparing with now, measuring notice: all on UTC values.</li>
+    <li><strong>Every displayed time carries its context.</strong></li>
+  </ol>
+
+  <figure>
+    <div class="diagram">
+      <p class="diagram-fallback">Diagrams need an internet connection to render. The diagram source is shown instead.</p>
+<pre class="mermaid">
+flowchart TB
+    R["Mentor rule: 00:30 to 05:30, Asia/Kolkata"]
+    G["Grid slots: 19:00Z, 20:00Z, 21:00Z ..."]
+    B["Booking: start_utc 2027-03-16T21:00:00Z"]
+    P["Parent, New York: Tue 16 Mar, 5:00 PM EDT"]
+    M["Mentor, India: Wed 17 Mar, 2:30 AM IST"]
+    R -- "convert per date" --> G
+    G -- "parent picks an instant" --> B
+    B -- "render in parent zone" --> P
+    B -- "render in mentor zone" --> M
+</pre>
+    </div>
+    <figcaption>Wall-clock time appears only at the top and bottom: the mentor's rule going in, and the rendered times coming out. Everything between is UTC.</figcaption>
+  </figure>
+
+  <h3>Why the server converts</h3>
+  <p>The usual approach is to send UTC and let the browser format it. Three things argue against that here:</p>
+  <ul>
+    <li><strong>Browser labels depend on the browser's language.</strong> Checked with the internationalization library that browsers use: a US-English browser labels New York winter time <code>EST</code>, while a UK-English browser labels it <code>GMT-5</code>. London summer time is <code>BST</code> in a UK browser and <code>GMT+1</code> in a US one. The brief asks for consistent, unambiguous labels.</li>
+    <li><strong>Two time zone databases can disagree.</strong> The server's and the browser's are updated on different schedules.</li>
+    <li><strong>One place to test.</strong> Every DST case in <a href="#dst">section 13</a> is a Python test with a fixed date. None of it needs a browser.</li>
+  </ul>
+  <p>So each slot and booking carries the instant and a display-ready local rendering: <code>start_local</code> with its offset, the abbreviation, and the offset on its own. The browser reads the digits from <code>start_local</code> and formats them without converting. Its only time zone job is to report its own zone name for the default.</p>
+  <p>The server uses Python's standard <code>zoneinfo</code> with the <code>tzdata</code> package pinned in the project, so every machine converts identically regardless of its operating system's copy.</p>
+
+  <h3>What is stored, and in which form</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Field</th><th>Form</th><th>Example</th></tr></thead>
+      <tbody>
+        <tr><td><code>mentors.timezone</code></td><td>IANA name</td><td><code>Asia/Kolkata</code></td></tr>
+        <tr><td><code>availability_rules.start_time</code></td><td>Wall-clock time in the mentor's zone</td><td><code>00:30</code></td></tr>
+        <tr><td><code>bookings.start_utc</code></td><td>UTC instant</td><td><code>2027-03-16T21:00:00Z</code></td></tr>
+        <tr><td><code>bookings.parent_timezone</code></td><td>IANA name, copied at booking time</td><td><code>America/New_York</code></td></tr>
+        <tr><td><code>bookings.mentor_local_date</code></td><td>Calendar date, derived</td><td><code>2027-03-17</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Choosing the zone</h3>
+  <ul>
+    <li>The default comes from the browser (<code>Intl.DateTimeFormat().resolvedOptions().timeZone</code>).</li>
+    <li>The parent can change it. The picker lists the common zones first (US Eastern, Central, Mountain, Arizona, Pacific, Alaska, Hawaii; UK; Ireland; India) and every other IANA zone after.</li>
+    <li>Arizona is listed apart from Mountain time because it does not change its clocks.</li>
+    <li>The server validates the name and rejects anything it cannot load.</li>
+    <li>Changing the zone reloads the slots. A selected slot stays selected, relabelled, because it is an instant.</li>
+    <li>The chosen zone is saved on the booking and used for all parent-facing text from then on.</li>
+  </ul>
+
+  <h3>How times are written</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Where</th><th>Example</th></tr></thead>
+      <tbody>
+        <tr><td>Above the slot list</td><td>Times shown in New York time · EDT (UTC−4)</td></tr>
+        <tr><td>Slot button</td><td>5:00 PM</td></tr>
+        <tr><td>Slot button on a clock-change day</td><td>1:00 AM BST and 1:00 AM GMT, each labelled</td></tr>
+        <tr><td>Confirmation</td><td>Tuesday 16 March 2027 · 5:00 – 6:00 PM EDT (UTC−4) · New York time</td></tr>
+        <tr><td>Mentor line on the confirmation</td><td>For your mentor in India this is Wednesday 17 March, 2:30 – 3:30 AM IST (UTC+5:30)</td></tr>
+        <tr><td>Above the mentor's class list</td><td>Times shown in India time · IST (UTC+5:30)</td></tr>
+        <tr><td>A class on the mentor dashboard</td><td>2:30 – 3:30 AM, and beneath it: For the parent: Tuesday 16 March, 5:00 PM EDT (New York)</td></tr>
+        <tr><td>Mentor's logged message</td><td>The same class in India time first, with the parent's local time beneath it</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li><strong>Abbreviation, offset and place together.</strong> Any one alone can mislead (<a href="#dst">section 13</a>, display cases).</li>
+    <li><strong>Months are written as words.</strong> 03/04/2027 is 4 March to an American and 3 April to a Briton.</li>
+    <li><strong>The weekday is always shown,</strong> because the mentor's date is often a day ahead of the parent's.</li>
+  </ul>
+</section>
+
+<!-- 13 -->
+<section id="dst">
+  <h2><span class="num">13</span>DST and boundary cases</h2>
+  <div class="note checked">
+    <span class="label">How these were checked</span>
+    <p>Every date and time in this section was computed with Python's <code>zoneinfo</code> against the IANA database, not written from memory. Each case becomes a test with the same values.</p>
+  </div>
+
+  <h3>The 2027 calendar</h3>
+  <p>These are the next transitions after today. The live app shows only the next 14 days, so reviewers reach them through tests or the clock override described in <a href="#testing">section 16</a>.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Region</th><th>Clocks go forward</th><th>Clocks go back</th></tr></thead>
+      <tbody>
+        <tr><td>United States (most zones)</td><td>Sunday 14 March, 2:00 AM becomes 3:00 AM</td><td>Sunday 7 November, 2:00 AM becomes 1:00 AM</td></tr>
+        <tr><td>UK and Ireland</td><td>Sunday 28 March, 1:00 AM becomes 2:00 AM</td><td>Sunday 31 October, 2:00 AM becomes 1:00 AM</td></tr>
+        <tr><td>Arizona, Hawaii, India</td><td colspan="2">No change at any time of year</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Clock-change cases</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Case</th><th>What the system does</th><th>Checked example</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>1. The US and UK change on different dates</strong></td>
+          <td>Never computes one zone from another. Each zone is converted from UTC on its own.</td>
+          <td>New York is 5 hours behind London on 10 March, 4 hours on 20 March, 5 again on 5 April. In autumn: 5 on 28 October, 4 on 3 November, 5 on 10 November.</td>
+        </tr>
+        <tr>
+          <td><strong>2. A mentor's fixed hour moves on the parent's clock</strong></td>
+          <td>Expected. India has no DST, so a mentor's 7:30 PM stays put in UTC and the parent's local time for it shifts when the parent's clocks change. The slot list simply shows the new time.</td>
+          <td>7:30 PM India time is 9:00 AM EST in New York on 13 March and 10:00 AM EDT on 15 March. In London it is 2:00 PM GMT until 27 March and 3:00 PM BST from 29 March. In Phoenix it is 7:00 AM all year.</td>
+        </tr>
+        <tr>
+          <td><strong>3. The hour that does not exist</strong></td>
+          <td>Slots are generated from UTC instants, so a missing local hour is never produced. The parent's day is 23 hours long and the list skips straight over the gap.</td>
+          <td>London, 28 March: consecutive slots read 12:00 AM GMT, then 2:00 AM BST. There is no 1:00 AM.</td>
+        </tr>
+        <tr>
+          <td><strong>4. The hour that happens twice</strong></td>
+          <td>Both instants are listed as separate slots, each with its abbreviation. The interface identifies a slot by <code>start_utc</code>, never by its label.</td>
+          <td>London, 31 October: 00:00 UTC is 1:00 AM BST and 01:00 UTC is 1:00 AM GMT. New York, 7 November: 05:00 UTC is 1:00 AM EDT and 06:00 UTC is 1:00 AM EST.</td>
+        </tr>
+        <tr>
+          <td><strong>5. A class that spans the change</strong></td>
+          <td>The end is the start plus 60 real minutes, computed in UTC. When the two ends carry different abbreviations, both are shown.</td>
+          <td>London, 28 March: 12:00 AM GMT to 2:00 AM BST is a one-hour class. London, 31 October: 1:00 AM BST to 1:00 AM GMT is also one hour.</td>
+        </tr>
+        <tr>
+          <td><strong>6. Booked before the change, held after it</strong></td>
+          <td>The instant is what is stored. The local time is worked out for the class date with the rules in force on that date.</td>
+          <td>Booked on 10 March (EST) for Tuesday 16 March at 5:00 PM EDT: stored as 21:00 UTC, which is 2:30 AM on Wednesday 17 March in India.</td>
+        </tr>
+        <tr>
+          <td><strong>7. Days that are not 24 hours</strong></td>
+          <td>A parent's day is the span from local midnight to the next local midnight, each converted to UTC. Nothing adds 24 hours to find tomorrow.</td>
+          <td>New York: 14 March is 23 hours long and 7 November is 25. London: 28 March is 23 and 31 October is 25.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Boundary cases</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Case</th><th>What the system does</th><th>Checked example</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>8. One parent date, two mentor dates</strong></td>
+          <td>Slots are grouped by the parent's date for display and counted by the mentor's date for the cap. Both dates are shown on the confirmation.</td>
+          <td>8:00 PM EDT on Tuesday 16 March is 5:30 AM on Wednesday 17 March in India. In winter, 8:00 PM EST is 6:30 AM the next day.</td>
+        </tr>
+        <tr>
+          <td><strong>9. The cap's day boundary</strong></td>
+          <td>The cap uses the India date of the class start, whatever the parent's date.</td>
+          <td>18:00 UTC on 16 March is 11:30 PM Tuesday in India; 19:00 UTC is 12:30 AM Wednesday. Different days for the cap, the same afternoon in New York.</td>
+        </tr>
+        <tr>
+          <td><strong>10. Zones that never change</strong></td>
+          <td>The zone name is stored, so nothing needs to know which zones observe DST. A zone is never guessed from an offset.</td>
+          <td>Phoenix and Denver are both "Mountain" and share an offset in winter, then differ by an hour from 14 March.</td>
+        </tr>
+        <tr>
+          <td><strong>11. "Today" depends on where you are</strong></td>
+          <td>The default date range is worked out on the server in the parent's zone. Minimum notice is compared as instants.</td>
+          <td>At 21:00 UTC on 16 March it is still Tuesday in New York and already Wednesday in India.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Display cases</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Case</th><th>What the system does</th><th>Checked example</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>12. One abbreviation, several zones</strong></td>
+          <td>An abbreviation is never shown alone. It is paired with the UTC offset and the place.</td>
+          <td><code>IST</code> is India Standard Time and also Irish Standard Time, Dublin's summer time. A Dublin parent with an India mentor in July would see "IST" on both sides. <code>CST</code> and <code>BST</code> are shared across countries too.</td>
+        </tr>
+        <tr>
+          <td><strong>13. Numeric dates</strong></td>
+          <td>Months are always written as words.</td>
+          <td>03/04 is read as March in the US and April in the UK.</td>
+        </tr>
+        <tr>
+          <td><strong>14. The device is not where the parent will be</strong></td>
+          <td>The zone is the parent's choice, shown by name above the slots, and saved on the booking.</td>
+          <td>A parent booking from a work trip picks their home zone.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Implementation traps</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Trap</th><th>Guard</th><th>Checked example</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><strong>15. Python adds time on the wall clock</strong></td>
+          <td>All arithmetic is done on UTC values and converted afterwards.</td>
+          <td>Noon on 13 March in New York plus <code>timedelta(hours=24)</code> gives noon on 14 March, which is only 23 hours later. Subtracting the two still reports one day.</td>
+        </tr>
+        <tr>
+          <td><strong>16. Python accepts impossible local times</strong></td>
+          <td>Local datetimes are built in only two places (expanding rules, finding day boundaries), both through one helper with a fixed rule, the one iCalendar (RFC 5545) uses: a skipped time moves forward by the length of the gap, and a repeated time means its first occurrence. Tests pin both.</td>
+          <td>2:30 AM on 14 March in New York is accepted and silently becomes 3:30 AM EDT. 1:30 AM on 7 November is two instants, chosen by a flag that defaults to the first.</td>
+        </tr>
+        <tr>
+          <td><strong>17. "Is it DST?" is not a safe question</strong></td>
+          <td>Code uses only the UTC offset and the zone's abbreviation. Nothing branches on a DST flag.</td>
+          <td>The IANA source models Dublin's winter time as negative DST, and builds of the database differ in how they report it. On the machine used for these checks Python reports zero in winter and one hour in summer.</td>
+        </tr>
+        <tr>
+          <td><strong>18. SQLite has no time zone type</strong></td>
+          <td>A small column type refuses values without a zone on the way in and attaches UTC on the way out.</td>
+          <td>Without it, SQLAlchemy returns datetimes with no zone, and comparing them with zoned values raises an error or, worse, gives a wrong answer.</td>
+        </tr>
+        <tr>
+          <td><strong>19. The server has its own time zone</strong></td>
+          <td>The current time comes from an injected clock that returns UTC. The test suite runs with the machine zone set to something other than UTC.</td>
+          <td>A developer laptop in India and a server in UTC must produce identical slots.</td>
+        </tr>
+        <tr>
+          <td><strong>20. Governments change the rules</strong></td>
+          <td><code>tzdata</code> is pinned and upgraded deliberately. Bookings are instants, and the horizon is 14 days.</td>
+          <td>A rule change announced with months of notice cannot affect a booking made under the old rules.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Test matrix</h3>
+  <p>Slot generation and rendering are tested for each zone on each date below.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Zones</th><th>Dates in 2027</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>New York, Chicago, Denver, Phoenix, Los Angeles, Honolulu, London, Dublin, Kolkata</td>
+          <td>13, 14, 15 March · 27, 28, 29 March · 30, 31 October · 1 November · 6, 7, 8 November · one midwinter and one midsummer date</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 14 -->
+<section id="api">
+  <h2><span class="num">14</span>API contract</h2>
+  <h3>Conventions</h3>
+  <ul>
+    <li>Base path <code>/api</code>. JSON in and out. Field names in <code>snake_case</code>.</li>
+    <li>Fields ending <code>_utc</code> are ISO-8601 instants with a <code>Z</code>.</li>
+    <li>Fields ending <code>_local</code> are ISO-8601 with a numeric offset, already converted for display.</li>
+    <li>Each local rendering carries <code>tz_abbr</code> for the start and <code>end_tz_abbr</code> for the end. They differ only when a class spans a clock change.</li>
+    <li>Dates are <code>YYYY-MM-DD</code>. Zones are IANA names.</li>
+    <li><code>status</code> in a response is the derived status: a confirmed class that has ended is reported as <code>COMPLETED</code>.</li>
+    <li>Errors share one envelope: <code>{"error": {"code", "message", "details"}}</code>. The message is written for the parent and safe to show.</li>
+    <li>Interactive documentation is generated by FastAPI at <code>/docs</code>.</li>
+  </ul>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Method and path</th><th>Purpose</th></tr></thead>
+      <tbody>
+        <tr><td class="nowrap"><code>GET /api/slots</code></td><td>Slots for a range of the parent's local dates</td></tr>
+        <tr><td class="nowrap"><code>POST /api/bookings</code></td><td>Book a slot; the server assigns the mentor</td></tr>
+        <tr><td class="nowrap"><code>GET /api/bookings/{id}</code></td><td>Fetch a booking for the confirmation page</td></tr>
+        <tr><td class="nowrap"><code>GET /api/mentors</code></td><td>The mentor roster, for the dashboard's picker</td></tr>
+        <tr><td class="nowrap"><code>GET /api/mentors/{mentor_id}/bookings</code></td><td>A mentor's classes by India date, with each day's count against the cap</td></tr>
+        <tr><td class="nowrap"><code>GET /api/health</code></td><td>Liveness check</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3><code>GET /api/slots</code></h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Query parameter</th><th>Required</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><code>tz</code></td><td>Yes</td><td>The parent's IANA zone</td></tr>
+        <tr><td><code>from</code></td><td>No</td><td>First local date. Defaults to today in <code>tz</code></td></tr>
+        <tr><td><code>to</code></td><td>No</td><td>Last local date, inclusive. Defaults to 13 days after <code>from</code>. The range may not exceed 14 days</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Response 200, abridged:</p>
+<pre class="code"><code>{
+  "timezone": "America/New_York",
+  "from": "2027-03-16",
+  "to": "2027-03-29",
+  "days": [
+    {
+      "date": "2027-03-16",
+      "available_count": 13,
+      "slots": [
+        {
+          "start_utc":   "2027-03-16T20:00:00Z",
+          "end_utc":     "2027-03-16T21:00:00Z",
+          "start_local": "2027-03-16T16:00:00-04:00",
+          "end_local":   "2027-03-16T17:00:00-04:00",
+          "tz_abbr":     "EDT",
+          "end_tz_abbr": "EDT",
+          "utc_offset":  "-04:00",
+          "status":      "full"
+        },
+        {
+          "start_utc":   "2027-03-16T21:00:00Z",
+          "end_utc":     "2027-03-16T22:00:00Z",
+          "start_local": "2027-03-16T17:00:00-04:00",
+          "end_local":   "2027-03-16T18:00:00-04:00",
+          "tz_abbr":     "EDT",
+          "end_tz_abbr": "EDT",
+          "utc_offset":  "-04:00",
+          "status":      "available"
+        }
+      ]
+    }
+  ]
+}</code></pre>
+  <ul>
+    <li>Days are the parent's local dates. A day with no slots is returned with an empty list so the date strip can show it.</li>
+    <li><code>status</code> is <code>available</code> or <code>full</code>. The number of free mentors is not exposed.</li>
+    <li>An unknown zone, a malformed date or a range over 14 days returns 422 <code>VALIDATION_ERROR</code>.</li>
+  </ul>
+
+  <h3><code>POST /api/bookings</code></h3>
+  <p>Header: <code>Idempotency-Key: &lt;uuid&gt;</code>, required. Any token of 8 to 128 letters, digits, hyphens and underscores is accepted; the browser sends a UUID.</p>
+<pre class="code"><code>{
+  "start_utc": "2027-03-16T21:00:00Z",
+  "parent": {
+    "name": "Dana Whitfield",
+    "email": "dana@example.com",
+    "timezone": "America/New_York"
+  },
+  "child": { "name": "Leo", "grade": 5 }
+}</code></pre>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Field</th><th>Rule</th></tr></thead>
+      <tbody>
+        <tr><td><code>start_utc</code></td><td>Must include an offset; normalized to UTC. Must be on the hourly grid, at least 2 hours ahead and less than 14 days ahead</td></tr>
+        <tr><td><code>parent.name</code>, <code>child.name</code></td><td>1 to 80 characters after trimming</td></tr>
+        <tr><td><code>parent.email</code></td><td>Well-formed address; trimmed and lower-cased before use</td></tr>
+        <tr><td><code>parent.timezone</code></td><td>A zone the server can load</td></tr>
+        <tr><td><code>child.grade</code></td><td>Optional; 1 to 12</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Response 201 (or 200 when the same key is replayed):</p>
+<pre class="code"><code>{
+  "id": "bk_9f3KqT7xLm2VbN4c",
+  "status": "CONFIRMED",
+  "start_utc": "2027-03-16T21:00:00Z",
+  "end_utc":   "2027-03-16T22:00:00Z",
+  "class_link": "https://meet.codeyoung.example/trial/bk_9f3KqT7xLm2VbN4c",
+  "parent": { "name": "Dana Whitfield", "email": "dana@example.com" },
+  "child":  { "name": "Leo", "grade": 5 },
+  "mentor": { "name": "Ananya Iyer", "bio": "Teaches Scratch and Python to ages 8 to 14." },
+  "parent_time": {
+    "timezone":    "America/New_York",
+    "start_local": "2027-03-16T17:00:00-04:00",
+    "end_local":   "2027-03-16T18:00:00-04:00",
+    "tz_abbr":     "EDT",
+    "end_tz_abbr": "EDT",
+    "utc_offset":  "-04:00"
+  },
+  "mentor_time": {
+    "timezone":    "Asia/Kolkata",
+    "start_local": "2027-03-17T02:30:00+05:30",
+    "end_local":   "2027-03-17T03:30:00+05:30",
+    "tz_abbr":     "IST",
+    "end_tz_abbr": "IST",
+    "utc_offset":  "+05:30"
+  },
+  "created_at_utc": "2027-03-10T15:04:05Z"
+}</code></pre>
+  <ul>
+    <li>A booking's <code>id</code> is a random token. Booking row ids never leave the server, so bookings cannot be enumerated or guessed.</li>
+    <li>The mentor's email is not returned to the parent.</li>
+    <li>The class link uses the reserved <code>.example</code> domain so it is plainly a placeholder.</li>
+  </ul>
+
+  <p>Response 409 when the slot was taken between viewing and submitting:</p>
+<pre class="code"><code>{
+  "error": {
+    "code": "SLOT_UNAVAILABLE",
+    "message": "That time was just taken. Here are the closest times still open.",
+    "details": {
+      "requested_start_utc": "2027-03-16T21:00:00Z",
+      "alternatives": [
+        { "start_utc": "2027-03-16T22:00:00Z", "start_local": "2027-03-16T18:00:00-04:00", "tz_abbr": "EDT", "…": "same shape as a slot" }
+      ]
+    }
+  }
+}</code></pre>
+  <p>Alternatives are up to three available slots, nearest in time to the one requested, rendered in the parent's zone.</p>
+
+  <h3><code>GET /api/bookings/{id}</code></h3>
+  <p>Returns the same booking object. Exists so the confirmation page has a real URL that survives a refresh and can be bookmarked. An unknown id returns 404 <code>BOOKING_NOT_FOUND</code>.</p>
+
+  <h3><code>GET /api/mentors</code></h3>
+  <p>The roster for the dashboard's picker. Mentor ids are plain numbers: the roster is ten people and is not secret.</p>
+<pre class="code"><code>{
+  "mentors": [
+    { "id": 4, "name": "Ananya Iyer", "timezone": "Asia/Kolkata" }
+  ]
+}</code></pre>
+
+  <h3><code>GET /api/mentors/{mentor_id}/bookings</code></h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Query parameter</th><th>Required</th><th>Meaning</th></tr></thead>
+      <tbody>
+        <tr><td><code>from</code></td><td>No</td><td>First date on the mentor's calendar. Defaults to today in the mentor's zone</td></tr>
+        <tr><td><code>to</code></td><td>No</td><td>Last date, inclusive. Defaults to 13 days after <code>from</code>. The range may not exceed 31 days</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Response 200, abridged:</p>
+<pre class="code"><code>{
+  "mentor": { "id": 4, "name": "Ananya Iyer", "timezone": "Asia/Kolkata" },
+  "from": "2027-03-17",
+  "to": "2027-03-30",
+  "max_classes_per_day": 2,
+  "days": [
+    {
+      "date": "2027-03-17",
+      "booked_count": 2,
+      "is_full": true,
+      "bookings": [
+        {
+          "id": "bk_Xw41pRz8QeLd0aTn",
+          "status": "CONFIRMED",
+          "start_utc": "2027-03-16T19:00:00Z",
+          "end_utc":   "2027-03-16T20:00:00Z",
+          "mentor_time": {
+            "timezone":    "Asia/Kolkata",
+            "start_local": "2027-03-17T00:30:00+05:30",
+            "end_local":   "2027-03-17T01:30:00+05:30",
+            "tz_abbr":     "IST",
+            "end_tz_abbr": "IST",
+            "utc_offset":  "+05:30"
+          },
+          "parent_time": {
+            "timezone":    "Europe/London",
+            "start_local": "2027-03-16T19:00:00+00:00",
+            "end_local":   "2027-03-16T20:00:00+00:00",
+            "tz_abbr":     "GMT",
+            "end_tz_abbr": "GMT",
+            "utc_offset":  "+00:00"
+          },
+          "parent": { "name": "Imogen Clarke" },
+          "child":  { "name": "Freya", "grade": 4 },
+          "class_link": "https://meet.codeyoung.example/trial/bk_Xw41pRz8QeLd0aTn"
+        },
+        { "id": "bk_9f3KqT7xLm2VbN4c", "…": "the New York booking above, 2:30 AM in India" }
+      ]
+    },
+    { "date": "2027-03-18", "booked_count": 0, "is_full": false, "bookings": [] }
+  ]
+}</code></pre>
+  <ul>
+    <li>Days are dates on the mentor's calendar, the same dates the cap counts on. <code>booked_count</code> is exactly the number the system compares with the cap: classes are grouped by the <code>mentor_local_date</code> stored on each booking, the column the unique index counts seats on.</li>
+    <li>Every date in the range is returned, including empty ones.</li>
+    <li>Each class carries both renderings, so the dashboard can show the parent's local time beneath the mentor's.</li>
+    <li>The parent's name and the child's name and grade are included. The parent's email is not.</li>
+    <li>Only confirmed and completed classes are listed.</li>
+    <li>An unknown mentor returns 404 <code>MENTOR_NOT_FOUND</code>.</li>
+  </ul>
+
+  <h3>Error codes</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Code</th><th>HTTP</th><th>When</th><th>What the parent sees</th></tr></thead>
+      <tbody>
+        <tr><td><code>VALIDATION_ERROR</code></td><td>422</td><td>A field or parameter is missing or malformed. <code>details.fields</code> lists each as <code>{field, message}</code>, with paths such as <code>parent.email</code></td><td>A message beside the field</td></tr>
+        <tr><td><code>SLOT_NOT_BOOKABLE</code></td><td>422</td><td>The instant is off the grid, in the past, inside the notice window or beyond the horizon. <code>details.reason</code> is <code>off_grid</code>, <code>too_soon</code> or <code>too_far</code></td><td>"That time can no longer be booked", and the list reloads</td></tr>
+        <tr><td><code>SLOT_UNAVAILABLE</code></td><td>409</td><td>No mentor is eligible at commit time, or none works at that time. <code>details.alternatives</code> holds up to three open slots</td><td>The closest open times, each bookable in one click</td></tr>
+        <tr><td><code>ALREADY_BOOKED</code></td><td>409</td><td>The email has an upcoming confirmed class</td><td>A message with no booking details</td></tr>
+        <tr><td><code>IDEMPOTENCY_KEY_REUSED</code></td><td>422</td><td>The key was already used with a different slot or email</td><td>A generic error; this indicates a client bug</td></tr>
+        <tr><td><code>BOOKING_NOT_FOUND</code></td><td>404</td><td>No booking has this id</td><td>"We can't find that booking", with a link to book</td></tr>
+        <tr><td><code>MENTOR_NOT_FOUND</code></td><td>404</td><td>No mentor has this id</td><td>"We can't find that mentor", with a link back to the roster</td></tr>
+        <tr><td><code>BUSY</code></td><td>503</td><td>The write lock was not obtained within 5 seconds</td><td>"Please try again"; the retry reuses the same key</td></tr>
+        <tr><td><code>NOT_FOUND</code>, <code>METHOD_NOT_ALLOWED</code></td><td>404, 405</td><td>An unknown route or the wrong method, in the same envelope</td><td>Not reachable from the UI</td></tr>
+        <tr><td><code>INTERNAL_ERROR</code></td><td>500</td><td>Anything unexpected</td><td>A generic message and a retry button</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 15 -->
+<section id="ux">
+  <h2><span class="num">15</span>Screens and their states</h2>
+  <p>Two audiences, two screens: the parent's booking flow and the mentor's dashboard. The sketches illustrate states and wording, not the final visual design.</p>
+
+  <h3>The parent's booking flow</h3>
+  <p>One page with three steps (time, details, confirmation), then a confirmation URL. The sketch shows the first step for a parent in New York.</p>
+
+  <div class="wire" role="img" aria-label="Sketch of the slot picker for Tuesday 16 March, showing available, selected and fully booked times with a notice offering alternatives">
+    <p class="wire-title">Book a free trial class</p>
+    <p class="wire-zone">Times shown in New York time · EDT (UTC−4) · <u>Change</u></p>
+    <div class="wire-dates">
+      <div class="wire-date is-full">Mon<b>15 Mar</b><small>Full</small></div>
+      <div class="wire-date is-selected">Tue<b>16 Mar</b><small>9 times</small></div>
+      <div class="wire-date">Wed<b>17 Mar</b><small>12 times</small></div>
+      <div class="wire-date">Thu<b>18 Mar</b><small>14 times</small></div>
+      <div class="wire-date">Fri<b>19 Mar</b><small>11 times</small></div>
+    </div>
+    <p class="wire-group">Afternoon</p>
+    <div class="wire-slots">
+      <div class="wire-slot">1:00 PM</div>
+      <div class="wire-slot">2:00 PM</div>
+      <div class="wire-slot is-full">3:00 PM<small>Fully booked</small></div>
+      <div class="wire-slot is-full">4:00 PM<small>Fully booked</small></div>
+      <div class="wire-slot is-selected">5:00 PM</div>
+    </div>
+    <p class="wire-group">Evening</p>
+    <div class="wire-slots">
+      <div class="wire-slot">6:00 PM</div>
+      <div class="wire-slot is-full">7:00 PM<small>Fully booked</small></div>
+      <div class="wire-slot">8:00 PM</div>
+      <div class="wire-slot">9:00 PM</div>
+    </div>
+    <div class="wire-notice"><b>4:00 PM is fully booked.</b> All our mentors are teaching then. Closest open times:<br><span>5:00 PM</span><span>2:00 PM</span><span>6:00 PM</span></div>
+  </div>
+  <p><small>Sketch only. The notice appears when a parent selects a fully booked time.</small></p>
+
+  <h3>Every state the parent can meet</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Situation</th><th>What the parent sees</th><th>What they can do next</th></tr></thead>
+      <tbody>
+        <tr><td>Slots are loading</td><td>Placeholder rows in the shape of the list</td><td>Wait</td></tr>
+        <tr><td>Slots failed to load</td><td>"We couldn't load times just now"</td><td>Retry</td></tr>
+        <tr><td>A day with every slot full</td><td>The date marked "Full"; on opening it, "All mentors are booked on Monday 15 March"</td><td>Jump to the next available time, named in the message</td></tr>
+        <tr><td>A day when no mentor works</td><td>"No classes are offered on this day"</td><td>Jump to the next available time</td></tr>
+        <tr><td>A full slot is selected</td><td>"4:00 PM is fully booked", with the three nearest open times</td><td>Pick one of them</td></tr>
+        <tr><td>Nothing open in the next 14 days</td><td>"We're fully booked for the next two weeks"</td><td>Check back; no dead-end form</td></tr>
+        <tr><td>A field is invalid</td><td>A message beside the field, announced to screen readers</td><td>Correct it</td></tr>
+        <tr><td>The slot was taken while typing</td><td>"That time was just taken", with the closest open times; the details are kept</td><td>Book an alternative in one click</td></tr>
+        <tr><td>The email already has a class</td><td>"You already have a trial class coming up. Check your confirmation for the details."</td><td>Nothing further in v1</td></tr>
+        <tr><td>The network failed on submit</td><td>"We couldn't reach the server. Your booking may not have gone through."</td><td>Try again; the same key means no double booking</td></tr>
+        <tr><td>Booked</td><td>Date and time with zone context, mentor name and bio, class link with a copy button, the mentor's local time</td><td>Copy the link; bookmark the page</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Details that affect correctness</h3>
+  <ul>
+    <li>Slots are keyed by <code>start_utc</code>, so the two 1:00 AM slots on a clock-change day are distinct.</li>
+    <li>The submit button is disabled while a request is in flight.</li>
+    <li>Fully booked times remain reachable by keyboard and explain themselves when focused, since a silently disabled button tells the parent nothing.</li>
+    <li>Error messages are announced through a live region.</li>
+  </ul>
+
+  <h3>The mentor's dashboard</h3>
+  <p>A read-only page at <code>/mentor</code>. The mentor picks their name from the roster and the choice is kept in the URL (<code>/mentor/4</code>), so the page can be bookmarked. It lists the next 14 days of classes grouped by India date, which is the date the cap counts on. The "2 of 2" a mentor sees is therefore exactly what the system enforces.</p>
+
+  <div class="wire" role="img" aria-label="Sketch of the mentor dashboard for Ananya Iyer: two classes on Wednesday 17 March marked 2 of 2 and full, and one class on Thursday 18 March marked 1 of 2">
+    <p class="wire-title">Ananya Iyer · trial classes</p>
+    <p class="wire-zone">Times shown in India time · IST (UTC+5:30) · <u>Switch mentor</u></p>
+    <div class="wire-day">
+      <div class="wire-day-head"><b>Wednesday 17 March</b><span class="pill warn">2 of 2 · full</span></div>
+      <div class="wire-class">
+        <div class="t">12:30 – 1:30 AM</div>
+        <div><b>Freya</b>, grade 4 · parent Imogen Clarke<br><small>For the parent: Tuesday 16 March, 7:00 PM GMT (London)</small></div>
+        <div class="join">Join class</div>
+      </div>
+      <div class="wire-class">
+        <div class="t">2:30 – 3:30 AM</div>
+        <div><b>Leo</b>, grade 5 · parent Dana Whitfield<br><small>For the parent: Tuesday 16 March, 5:00 PM EDT (New York)</small></div>
+        <div class="join">Join class</div>
+      </div>
+    </div>
+    <div class="wire-day">
+      <div class="wire-day-head"><b>Thursday 18 March</b><span class="pill ok">1 of 2</span></div>
+      <div class="wire-class">
+        <div class="t">1:30 – 2:30 AM</div>
+        <div><b>Nora</b>, grade 3 · parent Marcus Bell<br><small>For the parent: Wednesday 17 March, 4:00 PM EDT (New York)</small></div>
+        <div class="join">Join class</div>
+      </div>
+    </div>
+  </div>
+  <p><small>Sketch only. Both of Wednesday's classes fall on Tuesday for the parents.</small></p>
+
+  <ul>
+    <li><strong>Each class shows</strong> the time in India, the parent's local time beneath it, the child's name and grade, the parent's name, and the class link.</li>
+    <li><strong>Each day shows</strong> its count against the cap, and "full" once the cap is reached.</li>
+    <li><strong>It stays current.</strong> The list reloads every 30 seconds and when the tab regains focus, so a class booked in another tab appears without a manual refresh.</li>
+    <li><strong>It is read-only.</strong> A mentor cannot cancel, move or decline a class in v1.</li>
+  </ul>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Situation</th><th>What the mentor sees</th></tr></thead>
+      <tbody>
+        <tr><td>Opening <code>/mentor</code></td><td>The roster of ten mentors to choose from</td></tr>
+        <tr><td>Classes are loading, or failed to load</td><td>Placeholder rows; on failure, "We couldn't load your classes" with a retry</td></tr>
+        <tr><td>No classes in the next 14 days</td><td>"No trial classes booked yet"</td></tr>
+        <tr><td>A day at the cap</td><td>"2 of 2 · full" beside the date</td></tr>
+        <tr><td>A class that has ended</td><td>Still listed under its day, marked "Completed"</td></tr>
+        <tr><td>A new booking arrives</td><td>It appears within 30 seconds, or at once when the tab regains focus</td></tr>
+        <tr><td>An unknown mentor in the URL</td><td>"We can't find that mentor", with a link back to the roster</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 16 -->
+<section id="testing">
+  <h2><span class="num">16</span>Testing</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Level</th><th>Covers</th><th>How</th></tr></thead>
+      <tbody>
+        <tr><td class="nowrap">Domain unit tests</td><td>Slot generation, local rendering, day boundaries, the assignment order, the cap's day boundary</td><td>Plain function calls with fixed dates across the matrix in <a href="#dst">section 13</a></td></tr>
+        <tr><td class="nowrap">API tests</td><td>The happy path, each error code, an idempotent replay, the duplicate-email rule, the response shapes, and the mentor schedule: grouping by India date, the daily count, the derived completed status</td><td>FastAPI's test client with a temporary database and a fixed clock</td></tr>
+        <tr><td class="nowrap">Concurrency tests</td><td>The three cases in <a href="#concurrency">section 10</a></td><td>Real threads against a file database</td></tr>
+        <tr><td class="nowrap">Constraint tests</td><td>Each unique index rejects the row it exists to reject</td><td>Direct inserts that bypass the service</td></tr>
+        <tr><td class="nowrap">Component tests</td><td>The slot list, the fully booked notice, the "slot taken" recovery, the mentor dashboard's day groups and cap badge</td><td>Vitest with mocked responses</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h3>Seeing a clock change in the running app</h3>
+  <p>Today is in December and the horizon is 14 days, so the live app cannot reach March. Setting <code>DEMO_NOW=2027-03-10T12:00:00Z</code> starts the injected clock at that instant, and it runs forward from there. A reviewer can then watch New York's slots shift across 14 March while London's stay put until the 28th.</p>
+  <h3>Not covered</h3>
+  <ul>
+    <li>End-to-end browser tests. The flow is short and the logic sits behind the API, where it is tested directly.</li>
+    <li>Load testing. The expected volume is about 20 bookings a day.</li>
+  </ul>
+</section>
+
+<!-- 17 -->
+<section id="deferred">
+  <h2><span class="num">17</span>Deferred work</h2>
+  <p>Designed for, not built in version 1. In rough order of value.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Item</th><th>What it adds</th><th>Already in place for it</th></tr></thead>
+      <tbody>
+        <tr><td>Cancel through a manage link</td><td>A parent can cancel, freeing the slot and seat</td><td>The <code>CANCELLED</code> status, partial indexes, the unguessable public id</td></tr>
+        <tr><td>Reschedule</td><td>Move to a new time in one transaction; the old slot is kept if the new one fails</td><td>The booking transaction</td></tr>
+        <tr><td>Notification outbox</td><td>Stored messages, a page to view them, a real sender later</td><td>Both messages are already rendered per recipient</td></tr>
+        <tr><td>Calendar file</td><td>An <code>.ics</code> download on the confirmation</td><td>UTC instants</td></tr>
+        <tr><td>Working-day cap</td><td>The cap follows a shift, not midnight</td><td>One function decides the cap's day</td></tr>
+        <tr><td>Scarcity-aware assignment</td><td>Fewer stranded seats when mentor hours differ</td><td>Assignment is one pure function</td></tr>
+        <tr><td>Mentor time off</td><td>One-off exceptions to weekly hours</td><td>Slots are computed, so an exception is one more filter</td></tr>
+        <tr><td>Slot holds</td><td>A seat reserved while the form is open</td><td>The status column and indexes</td></tr>
+        <tr><td>PostgreSQL</td><td>Row-level locking, several server processes</td><td>Every constraint is portable</td></tr>
+        <tr><td>Login</td><td>Closes the email-exists disclosure and the open mentor dashboard; lets parents see their bookings</td><td>The parents and mentors tables</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 18 -->
+<section id="decisions">
+  <h2><span class="num">18</span>Decisions to confirm</h2>
+  <p>Defaults chosen while writing this document. Each can be changed before the build starts at no cost.</p>
+  <div class="note checked">
+    <span class="label">Decided</span>
+    <p>17 December: the mentor dashboard is part of version 1. It was previously deferred, with the mentor's copy of a booking only written to the server log.</p>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>#</th><th>Decision</th><th>Current default</th><th>Recommendation</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>1</td>
+          <td><strong>What "per day" means for a mentor whose hours cross midnight</strong></td>
+          <td>Calendar day in India, as you chose. Seed shifts are cut at midnight so the four-in-a-row case cannot occur.</td>
+          <td>Keep it. It is the literal reading of the brief and the easiest to explain. The working-day alternative is documented and is a one-constant change.</td>
+        </tr>
+        <tr>
+          <td>2</td>
+          <td><strong>Mentor dashboard without login</strong></td>
+          <td>Any visitor can pick any mentor. The page shows the parent's name and the child's name and grade, but not the parent's email.</td>
+          <td>Keep for the demo and state the gap in the README. A real deployment needs mentor login before this page is exposed.</td>
+        </tr>
+        <tr>
+          <td>3</td>
+          <td><strong>One upcoming class per email</strong></td>
+          <td>Enforced, even though cancel is deferred.</td>
+          <td>Keep it. It is the duplicate rule you asked about. A reviewer testing twice uses a second email.</td>
+        </tr>
+        <tr>
+          <td>4</td>
+          <td><strong>Class length, notice, horizon</strong></td>
+          <td>60 minutes, 2 hours, 14 days.</td>
+          <td>Keep. All three are settings.</td>
+        </tr>
+        <tr>
+          <td>5</td>
+          <td><strong>Fully booked times</strong></td>
+          <td>Shown, disabled, with alternatives.</td>
+          <td>Keep. Hiding them is tidier, but the brief asks for unavailable slots to be explained.</td>
+        </tr>
+        <tr>
+          <td>6</td>
+          <td><strong>Confirmation page with its own URL</strong></td>
+          <td>Included: one extra endpoint and a second route.</td>
+          <td>Keep. A confirmation that vanishes on refresh is a poor experience, and the manage link builds on it.</td>
+        </tr>
+        <tr>
+          <td>7</td>
+          <td><strong>Seed shift split</strong></td>
+          <td>3 evening, 4 night, 3 early-morning mentors.</td>
+          <td>Keep unless you want more seats for one region.</td>
+        </tr>
+        <tr>
+          <td>8</td>
+          <td><strong>Clock override for reviewers</strong></td>
+          <td><code>DEMO_NOW</code> environment variable.</td>
+          <td>Keep. It lets a reviewer see DST handling without reading tests.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<footer id="sources">
+  <p><strong>Sources for section 4</strong></p>
+  <ul>
+    <li><a href="https://calendly.com/help/time-zones-overview">Calendly: Time zones overview</a></li>
+    <li><a href="https://calendly.com/help/round-robin-distribution-overview">Calendly: Round robin distribution overview</a></li>
+    <li><a href="https://cal.com/blog/round-robin-scheduling-guide">Cal.com: Round robin scheduling guide</a> and <a href="https://cal.com/features/round-robin">feature page</a></li>
+    <li><a href="https://cal.com/docs/features/user-booking-limits.md">Cal.com: Booking limits</a></li>
+    <li><a href="https://cal.com/docs/api-reference/v2/slots/reserve-a-slot.md">Cal.com: Reserve a slot API</a></li>
+    <li><a href="https://help.oncehub.com/profile-management/availability/how-oncehub-protects-the-guests-time-selection-during-the-booking-process/">OnceHub: Protecting the guest's time selection</a></li>
+  </ul>
+  <p>Time zone examples were computed with Python 3.11 <code>zoneinfo</code>; browser label examples with the ICU build in Node 24.</p>
+</footer>
+
+</main>
+</div>
+
+<script type="module">
+  // Diagrams are written as Mermaid text and rendered in the browser.
+  // If the library cannot be loaded, the source stays visible as plain text.
+  try {
+    const { default: mermaid } = await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs");
+    const dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    mermaid.initialize({
+      startOnLoad: false,
+      theme: dark ? "dark" : "neutral",
+      securityLevel: "strict",
+      fontFamily: "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+      flowchart: { wrappingWidth: 380 },
+    });
+    await mermaid.run({ querySelector: "pre.mermaid" });
+  } catch (err) {
+    document.documentElement.classList.add("no-diagrams");
+    console.warn("Diagrams were not rendered:", err);
+  }
+</script>
+</body>
+</html>
