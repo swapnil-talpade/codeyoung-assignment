@@ -1,0 +1,157 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/atkinson-hyperlegible-next";
+@import "@fontsource/zilla-slab/500.css";
+@import "@fontsource/zilla-slab/600.css";
+
+/* The app has one light theme. Without this, Tailwind would switch on any dark: classes,
+   such as those in components added later with the shadcn CLI, whenever the operating
+   system is in dark mode. */
+@custom-variant dark (&:is(.dark *));
+
+/* Only the tokens below exist, so a component cannot reach for a colour, radius or
+   shadow that is not part of the system. */
+@theme {
+  --color-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --inset-shadow-*: initial;
+  --drop-shadow-*: initial;
+  --text-*: initial;
+
+  /* A major-third scale. Body text is never below 16px. */
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.45;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.4;
+  --text-xl: 1.5625rem;
+  --text-xl--line-height: 1.25;
+  --text-2xl: 2rem;
+  --text-2xl--line-height: 1.15;
+  --text-3xl: 2.5rem;
+  --text-3xl--line-height: 1.1;
+
+  --container-page: 44rem;
+
+  --animate-highlight: highlight-wipe 380ms cubic-bezier(0.3, 0.7, 0.3, 1) both;
+
+  @keyframes highlight-wipe {
+    from {
+      background-size: 0% var(--highlight-height, 100%);
+    }
+  }
+}
+
+@theme inline {
+  --font-sans: "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
+  --font-heading: "Zilla Slab", Georgia, serif;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-highlighter: var(--highlighter);
+  --color-highlighter-foreground: var(--ink);
+  --color-tick: var(--tick-green);
+  --color-link: var(--pen-blue);
+
+  --radius-sm: calc(var(--radius) * 0.67);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) * 1.33);
+}
+
+/* A school timetable marked with a highlighter. Contrast against Paper and Sheet:
+   Ink 15.0:1 and 16.0:1, secondary ink 5.5:1 and 5.9:1, Pen blue 7.0:1 and 7.4:1,
+   Tick green 5.0:1 and 5.4:1, Red pen 6.1:1 and 6.5:1. Ink on Highlighter 12.1:1. */
+:root {
+  --paper: #f6f8fb;
+  --sheet: #ffffff;
+  --ink: #14213d;
+  --ink-soft: #5b6578;
+  --highlighter: #ffdf3d;
+  --pen-blue: #2348c7;
+  --tick-green: #17795a;
+  --red-pen: #b3261e;
+
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: var(--sheet);
+  --card-foreground: var(--ink);
+  --popover: var(--sheet);
+  --popover-foreground: var(--ink);
+  --primary: var(--ink);
+  --primary-foreground: var(--sheet);
+  /* Ink at 6% on Paper: hover and pressed states. Never the highlighter, which marks
+     the chosen time and nothing else. */
+  --muted: #e8ebf0;
+  --muted-foreground: var(--ink-soft);
+  --accent: var(--muted);
+  --accent-foreground: var(--ink);
+  --destructive: var(--red-pen);
+  /* Ruled lines. Decorative, so they may be faint. */
+  --border: color-mix(in srgb, var(--ink) 14%, transparent);
+  /* Ink at 55% on Sheet: the edge of a control, 3.7:1 against Sheet and 3.5:1 against Paper. */
+  --input: #7e8594;
+  --ring: var(--pen-blue);
+  --radius: 0.375rem;
+}
+
+/* The highlighter stroke. It is a flat fill painted as a background image rather than a
+   background colour for two reasons: its width can be animated to wipe it in, and a
+   mark that wraps onto a second line is painted on each line. */
+@utility highlight {
+  background-image: linear-gradient(var(--color-highlighter), var(--color-highlighter));
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  background-size: 100% var(--highlight-height, 100%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  color: var(--color-highlighter-foreground);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html {
+    @apply bg-background font-sans text-foreground;
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    @apply min-h-dvh text-base;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}

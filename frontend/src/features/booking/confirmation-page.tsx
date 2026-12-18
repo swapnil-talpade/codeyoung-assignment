@@ -1,0 +1,177 @@
+import { useQuery } from "@tanstack/react-query"
+import { CheckIcon } from "lucide-react"
+import { Link, useParams } from "react-router"
+
+import { ApiError } from "@/api/errors"
+import type { Booking, BookingStatus } from "@/api/types"
+import { LoadError } from "@/components/load-error"
+import { Page } from "@/components/page"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
+import { Highlight } from "@/components/ui/highlight"
+import { Separator } from "@/components/ui/separator"
+import { Skeleton } from "@/components/ui/skeleton"
+import { TextLink } from "@/components/ui/text-link"
+import { CopyLinkButton } from "@/features/booking/copy-link-button"
+import { bookingQuery } from "@/features/booking/queries"
+import { describeZone, formatClock, formatLongDate, formatTimeRange, readingsOf } from "@/lib/time"
+import { placeName } from "@/lib/zones"
+
+const STATUS: Record<BookingStatus, { label: string; heading: (child: string) => string }> = {
+  CONFIRMED: { label: "Confirmed", heading: (child) => `${child}'s class is booked` },
+  COMPLETED: { label: "Completed", heading: (child) => `${child}'s class has taken place` },
+  CANCELLED: { label: "Cancelled", heading: (child) => `${child}'s class was cancelled` },
+}
+
+/** Works from a cold load or a refresh: the URL is all it needs. */
+export function ConfirmationPage() {
+  const { bookingId = "" } = useParams()
+  const query = useQuery(bookingQuery(bookingId))
+  const booking = query.data
+
+  // A failed background refresh keeps the booking already shown.
+  if (booking) {
+    const { label, heading } = STATUS[booking.status]
+    const confirmed = booking.status === "CONFIRMED"
+    return (
+      <Page
+        title={heading(booking.child.name)}
+        badge={
+          <Badge variant={confirmed ? "confirmed" : "neutral"}>
+            {confirmed ? <CheckIcon aria-hidden /> : null}
+            {label}
+          </Badge>
+        }
+      >
+        <Confirmation booking={booking} />
+      </Page>
+    )
+  }
+
+  if (query.isPending) {
+    return (
+      <Page title="Your trial class">
+        <Card className="flex flex-col gap-3" aria-busy="true">
+          <p className="sr-only">Loading your booking</p>
+          <Skeleton className="h-6 w-48" />
+          <Skeleton className="h-10 w-72 max-w-full" />
+          <Skeleton className="h-4 w-56" />
+        </Card>
+      </Page>
+    )
+  }
+
+  if (query.error instanceof ApiError && query.error.status === 404) {
+    return (
+      <Page title="Booking not found" heading="We can't find that booking">
+        <p>
+          Check that the address is the one you were given when you booked. If you haven't
+          booked yet, you can book a free trial class now.
+        </p>
+        <p>
+          <TextLink asChild size="target">
+            <Link to="/">Book a free trial class</Link>
+          </TextLink>
+        </p>
+      </Page>
+    )
+  }
+
+  return (
+    <Page title="Your trial class">
+      <LoadError
+        message="We couldn't load your booking just now."
+        onRetry={() => void query.refetch()}
+        retrying={query.isFetching}
+      />
+    </Page>
+  )
+}
+
+function Confirmation({ booking }: { booking: Booking }) {
+  const { status, child, mentor, parent_time: parentTime, mentor_time: mentorTime } = booking
+  const confirmed = status === "CONFIRMED"
+  const mentorFirstName = mentor.name.split(" ")[0]
+
+  return (
+    <>
+      <Card className="flex flex-col gap-6">
+        <div className="flex flex-col gap-1">
+          <p className="font-heading text-xl font-medium">{formatLongDate(parentTime.start_local)}</p>
+          <p className="font-heading text-2xl font-semibold tabular-nums sm:text-3xl">
+            <Highlight wipe={confirmed}>{formatTimeRange(parentTime)}</Highlight>
+          </p>
+          <p className="text-muted-foreground">
+            {describeZone(placeName(parentTime.timezone), readingsOf(parentTime))}
+          </p>
+        </div>
+
+        <Separator />
+
+        <div className="flex flex-col gap-1">
+          <p className="font-semibold">
+            {child.name}'s mentor is {mentor.name}.
+          </p>
+          <p className="text-muted-foreground">{mentor.bio}</p>
+          <p>
+            For {mentorFirstName} in {placeName(mentorTime.timezone)}, this is{" "}
+            {formatClock(mentorTime.start_local)} on {formatLongDate(mentorTime.start_local)}.
+          </p>
+        </div>
+
+        <Separator />
+
+        <ClassLink link={booking.class_link} status={status} />
+
+        <Separator />
+
+        <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[8rem_1fr]">
+          <dt className="text-muted-foreground">Child</dt>
+          <dd>
+            {child.name}
+            {child.grade ? `, grade ${child.grade}` : ""}
+          </dd>
+          <dt className="text-muted-foreground">Booked by</dt>
+          <dd className="break-words">
+            {booking.parent.name}, {booking.parent.email}
+          </dd>
+        </dl>
+      </Card>
+
+      {confirmed ? (
+        <p className="text-muted-foreground">
+          This page is your confirmation. Bookmark it or copy its address.
+        </p>
+      ) : null}
+    </>
+  )
+}
+
+const ENDED: Partial<Record<BookingStatus, string>> = {
+  COMPLETED: "This class has ended.",
+  CANCELLED: "This class was cancelled.",
+}
+
+function ClassLink({ link, status }: { link: string; status: BookingStatus }) {
+  const ended = ENDED[status]
+
+  return (
+    <div className="flex flex-col gap-2">
+      <h2 className="font-semibold">Class link</h2>
+      <p className="break-all">{link}</p>
+      {ended ? (
+        <p className="text-muted-foreground">{ended}</p>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <CopyLinkButton link={link} />
+          <Button asChild variant="outline">
+            <a href={link} target="_blank" rel="noreferrer">
+              Open class link
+            </a>
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
