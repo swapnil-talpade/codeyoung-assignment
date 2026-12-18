@@ -378,10 +378,13 @@ flowchart LR
   tests/            <span class="c"># unit/, api/, concurrency/</span>
 frontend/
   src/
-    api/            <span class="c"># typed client, response types</span>
-    features/booking/   <span class="c"># the parent's flow: slot picker, details form, confirmation</span>
+    api/                <span class="c"># typed client, response types, the error envelope</span>
+    components/ui/      <span class="c"># the design system: shadcn/ui components and the app's own</span>
+    components/         <span class="c"># layout, page shell, screen-reader announcer</span>
+    features/booking/   <span class="c"># the parent's flow: timetable, details form, confirmation</span>
     features/mentor/    <span class="c"># the mentor dashboard</span>
-    lib/            <span class="c"># wall-clock formatting, time zone list</span>
+    lib/                <span class="c"># wall-clock formatting, time zone list</span>
+    test/               <span class="c"># fixtures and a fetch mock</span>
 docs/tech-design.html
 README.md  TRANSCRIPT.md  Makefile  .env.example</code></pre>
 
@@ -390,6 +393,7 @@ README.md  TRANSCRIPT.md  Makefile  .env.example</code></pre>
     <li><strong>FastAPI:</strong> request validation through Pydantic and generated OpenAPI docs at <code>/docs</code>, which covers the brief's API documentation requirement.</li>
     <li><strong>SQLite:</strong> a reviewer clones and runs, with no database to install. It allows one writer at a time, which makes the critical section simple, and every constraint used here also exists in PostgreSQL.</li>
     <li><strong>No date library in the browser:</strong> the server sends display-ready local times, so the frontend needs none.</li>
+    <li><strong>shadcn/ui on Tailwind:</strong> accessible primitives (tabs, popover, searchable list) that live in the repo as source, so they are restyled through one set of design tokens instead of fighting a packaged theme. <a href="#ux">Section 15</a> describes the system.</li>
   </ul>
 </section>
 
@@ -577,7 +581,7 @@ stateDiagram-v2
       <thead><tr><th>Slot status</th><th>Condition</th><th>Shown as</th></tr></thead>
       <tbody>
         <tr><td><span class="pill ok">available</span></td><td>At least one mentor is eligible</td><td>A selectable time</td></tr>
-        <tr><td><span class="pill warn">full</span></td><td>Mentors work at this time, but each is already teaching then or has reached two classes that day</td><td>Disabled, labelled "Fully booked", with the nearest open times</td></tr>
+        <tr><td><span class="pill warn">full</span></td><td>Mentors work at this time, but each is already teaching then or has reached two classes that day</td><td>Marked "Full" with a dashed outline. It stays focusable, and choosing it lists the nearest open times</td></tr>
         <tr><td>not listed</td><td>No mentor works at this time, or it is too soon or too far ahead</td><td>Nothing</td></tr>
       </tbody>
     </table>
@@ -1277,39 +1281,49 @@ flowchart TB
 <!-- 15 -->
 <section id="ux">
   <h2><span class="num">15</span>Screens and their states</h2>
-  <p>Two audiences, two screens: the parent's booking flow and the mentor's dashboard. The sketches illustrate states and wording, not the final visual design.</p>
+  <p>Two audiences, two screens: the parent's booking flow and the mentor's dashboard. The sketches illustrate states and wording. The visual design is described first.</p>
+
+  <h3>Visual direction and design system</h3>
+  <p>The parent's page is drawn as a school timetable that is marked with a highlighter: a row of days, ruled rows for the parts of the day, one cell for each class time, and a yellow highlighter stroke on the time the parent chooses. The highlighter marks the chosen time and nothing else, so it always means "this is your class".</p>
+  <ul>
+    <li><strong>Components:</strong> shadcn/ui components on Radix primitives, restyled through the design tokens in <code>frontend/src/index.css</code>. Pages are built only from the components in <code>frontend/src/components/ui/</code>. The ones the kit lacked (time slot, day tabs, seat, highlight, page title, text link) were added there in the same style. The token file clears Tailwind's default palette, so a colour, radius or shadow outside the system does not exist.</li>
+    <li><strong>Colour:</strong> Paper <code>#F6F8FB</code> and Sheet <code>#FFFFFF</code> for surfaces, Ink <code>#14213D</code> for text, Highlighter <code>#FFDF3D</code> for the chosen time, Pen blue <code>#2348C7</code> for links and focus, Tick green <code>#17795A</code> for a confirmed class, Red pen <code>#B3261E</code> for errors.</li>
+    <li><strong>Type:</strong> Atkinson Hyperlegible Next for text and times, because its slashed zero and distinct 1, l and I suit a page of times and links. Zilla Slab for headings. Both are bundled with the app, so nothing loads from a font service.</li>
+    <li><strong>The cap as structure:</strong> on the mentor's dashboard a day with a class is drawn as two seats, filled or open, so the daily limit is seen and not only counted.</li>
+    <li><strong>Accessibility:</strong> every control is reachable by keyboard with a visible focus ring, changes are announced through one live region, and the only animation (the highlighter wiping in) is skipped when the device asks for reduced motion. An axe scan of the booking, confirmation and mentor screens at 360 and 1280 pixels wide reports no violations.</li>
+  </ul>
 
   <h3>The parent's booking flow</h3>
   <p>One page with three steps (time, details, confirmation), then a confirmation URL. The sketch shows the first step for a parent in New York.</p>
 
   <div class="wire" role="img" aria-label="Sketch of the slot picker for Tuesday 16 March, showing available, selected and fully booked times with a notice offering alternatives">
     <p class="wire-title">Book a free trial class</p>
-    <p class="wire-zone">Times shown in New York time · EDT (UTC−4) · <u>Change</u></p>
+    <p class="wire-zone">Times are in <u>New York</u> time, EDT (UTC−4)</p>
     <div class="wire-dates">
       <div class="wire-date is-full">Mon<b>15 Mar</b><small>Full</small></div>
-      <div class="wire-date is-selected">Tue<b>16 Mar</b><small>9 times</small></div>
-      <div class="wire-date">Wed<b>17 Mar</b><small>12 times</small></div>
-      <div class="wire-date">Thu<b>18 Mar</b><small>14 times</small></div>
-      <div class="wire-date">Fri<b>19 Mar</b><small>11 times</small></div>
+      <div class="wire-date is-selected">Tue<b>16 Mar</b><small>9 open</small></div>
+      <div class="wire-date">Wed<b>17 Mar</b><small>12 open</small></div>
+      <div class="wire-date">Thu<b>18 Mar</b><small>14 open</small></div>
+      <div class="wire-date">Fri<b>19 Mar</b><small>11 open</small></div>
     </div>
     <p class="wire-group">Afternoon</p>
     <div class="wire-slots">
       <div class="wire-slot">1:00 PM</div>
       <div class="wire-slot">2:00 PM</div>
-      <div class="wire-slot is-full">3:00 PM<small>Fully booked</small></div>
-      <div class="wire-slot is-full">4:00 PM<small>Fully booked</small></div>
+      <div class="wire-slot is-full">3:00 PM<small>Full</small></div>
+      <div class="wire-slot is-full">4:00 PM<small>Full</small></div>
       <div class="wire-slot is-selected">5:00 PM</div>
     </div>
     <p class="wire-group">Evening</p>
     <div class="wire-slots">
       <div class="wire-slot">6:00 PM</div>
-      <div class="wire-slot is-full">7:00 PM<small>Fully booked</small></div>
+      <div class="wire-slot is-full">7:00 PM<small>Full</small></div>
       <div class="wire-slot">8:00 PM</div>
       <div class="wire-slot">9:00 PM</div>
     </div>
-    <div class="wire-notice"><b>4:00 PM is fully booked.</b> All our mentors are teaching then. Closest open times:<br><span>5:00 PM</span><span>2:00 PM</span><span>6:00 PM</span></div>
+    <div class="wire-notice"><b>4:00 PM is fully booked.</b> Every mentor who teaches then is booked. These are the nearest open times:<br><span>2:00 PM</span><span>5:00 PM</span><span>6:00 PM</span></div>
   </div>
-  <p><small>Sketch only. The notice appears when a parent selects a fully booked time.</small></p>
+  <p><small>Sketch only. The notice appears when a parent selects a full time. Its times are the three nearest, listed in the order they happen.</small></p>
 
   <h3>Every state the parent can meet</h3>
   <div class="table-wrap">
@@ -1319,13 +1333,17 @@ flowchart TB
         <tr><td>Slots are loading</td><td>Placeholder rows in the shape of the list</td><td>Wait</td></tr>
         <tr><td>Slots failed to load</td><td>"We couldn't load times just now"</td><td>Retry</td></tr>
         <tr><td>A day with every slot full</td><td>The date marked "Full"; on opening it, "All mentors are booked on Monday 15 March"</td><td>Jump to the next available time, named in the message</td></tr>
-        <tr><td>A day when no mentor works</td><td>"No classes are offered on this day"</td><td>Jump to the next available time</td></tr>
+        <tr><td>A day when no mentor works</td><td>"No classes run on Wednesday 17 March"</td><td>Jump to the nearest open time, named in the message</td></tr>
         <tr><td>A full slot is selected</td><td>"4:00 PM is fully booked", with the three nearest open times</td><td>Pick one of them</td></tr>
         <tr><td>Nothing open in the next 14 days</td><td>"We're fully booked for the next two weeks"</td><td>Check back; no dead-end form</td></tr>
         <tr><td>A field is invalid</td><td>A message beside the field, announced to screen readers</td><td>Correct it</td></tr>
-        <tr><td>The slot was taken while typing</td><td>"That time was just taken", with the closest open times; the details are kept</td><td>Book an alternative in one click</td></tr>
+        <tr><td>The slot was taken while typing</td><td>"5:00 PM on Tuesday 16 March was just taken", with the closest open times; the details are kept</td><td>Book an alternative in one click</td></tr>
+        <tr><td>The slot closed while typing (now under two hours away)</td><td>"That time can no longer be booked", and the times reload</td><td>Choose another time; the details are kept</td></tr>
         <tr><td>The email already has a class</td><td>"You already have a trial class coming up. Check your confirmation for the details."</td><td>Nothing further in v1</td></tr>
-        <tr><td>The network failed on submit</td><td>"We couldn't reach the server. Your booking may not have gone through."</td><td>Try again; the same key means no double booking</td></tr>
+        <tr><td>The network failed on submit</td><td>"We couldn't reach the server, so your booking may not have gone through. Press Book this class again. You won't be booked twice."</td><td>Try again; the same key means no double booking</td></tr>
+        <tr><td>The server is busy, or fails</td><td>"We're busy right now" or "Something went wrong on our side", with the same promise about trying again</td><td>Try again</td></tr>
+        <tr><td>The email was changed after a lost response</td><td>"This time is already booked with the email address you entered first"</td><td>Change it back to see that booking</td></tr>
+        <tr><td>The link names a time zone the server does not know</td><td>Times in New York time, with a notice naming the zone that could not be used</td><td>Choose their own zone</td></tr>
         <tr><td>Booked</td><td>Date and time with zone context, mentor name and bio, class link with a copy button, the mentor's local time</td><td>Copy the link; bookmark the page</td></tr>
       </tbody>
     </table>
@@ -1337,32 +1355,35 @@ flowchart TB
     <li>The submit button is disabled while a request is in flight.</li>
     <li>Fully booked times remain reachable by keyboard and explain themselves when focused, since a silently disabled button tells the parent nothing.</li>
     <li>Error messages are announced through a live region.</li>
+    <li>Each chosen time gets one idempotency key, kept for as long as the page is open, so every attempt at that time, retries included, sends the same key.</li>
+    <li>The time zone is kept in the URL (<code>?tz=</code>), so a refresh or a shared link shows the same times.</li>
+    <li>The browser never builds a <code>Date</code> from a local time. It prints the wall-clock digits the server sent, so the zone the parent chose can differ from the device's.</li>
   </ul>
 
   <h3>The mentor's dashboard</h3>
   <p>A read-only page at <code>/mentor</code>. The mentor picks their name from the roster and the choice is kept in the URL (<code>/mentor/4</code>), so the page can be bookmarked. It lists the next 14 days of classes grouped by India date, which is the date the cap counts on. The "2 of 2" a mentor sees is therefore exactly what the system enforces.</p>
 
   <div class="wire" role="img" aria-label="Sketch of the mentor dashboard for Ananya Iyer: two classes on Wednesday 17 March marked 2 of 2 and full, and one class on Thursday 18 March marked 1 of 2">
-    <p class="wire-title">Ananya Iyer · trial classes</p>
-    <p class="wire-zone">Times shown in India time · IST (UTC+5:30) · <u>Switch mentor</u></p>
+    <p class="wire-title">Ananya Iyer's classes</p>
+    <p class="wire-zone">Times are in India time, IST (UTC+5:30). <u>Choose another mentor</u></p>
     <div class="wire-day">
-      <div class="wire-day-head"><b>Wednesday 17 March</b><span class="pill warn">2 of 2 · full</span></div>
+      <div class="wire-day-head"><b>Wednesday 17 March</b><span class="pill warn">2 of 2, full</span></div>
       <div class="wire-class">
-        <div class="t">12:30 – 1:30 AM</div>
-        <div><b>Freya</b>, grade 4 · parent Imogen Clarke<br><small>For the parent: Tuesday 16 March, 7:00 PM GMT (London)</small></div>
+        <div class="t">12:30 AM to 1:30 AM</div>
+        <div><b>Freya, grade 4</b><br>Parent: Imogen Clarke<br><small>Their time: Tuesday 16 March, 7:00 PM GMT (London)</small></div>
         <div class="join">Join class</div>
       </div>
       <div class="wire-class">
-        <div class="t">2:30 – 3:30 AM</div>
-        <div><b>Leo</b>, grade 5 · parent Dana Whitfield<br><small>For the parent: Tuesday 16 March, 5:00 PM EDT (New York)</small></div>
+        <div class="t">2:30 AM to 3:30 AM</div>
+        <div><b>Leo, grade 5</b><br>Parent: Dana Whitfield<br><small>Their time: Tuesday 16 March, 5:00 PM EDT (New York)</small></div>
         <div class="join">Join class</div>
       </div>
     </div>
     <div class="wire-day">
       <div class="wire-day-head"><b>Thursday 18 March</b><span class="pill ok">1 of 2</span></div>
       <div class="wire-class">
-        <div class="t">1:30 – 2:30 AM</div>
-        <div><b>Nora</b>, grade 3 · parent Marcus Bell<br><small>For the parent: Wednesday 17 March, 4:00 PM EDT (New York)</small></div>
+        <div class="t">1:30 AM to 2:30 AM</div>
+        <div><b>Nora, grade 3</b><br>Parent: Marcus Bell<br><small>Their time: Wednesday 17 March, 4:00 PM EDT (New York)</small></div>
         <div class="join">Join class</div>
       </div>
     </div>
@@ -1371,7 +1392,7 @@ flowchart TB
 
   <ul>
     <li><strong>Each class shows</strong> the time in India, the parent's local time beneath it, the child's name and grade, the parent's name, and the class link.</li>
-    <li><strong>Each day shows</strong> its count against the cap, and "full" once the cap is reached.</li>
+    <li><strong>Each day shows</strong> its count against the cap, and "full" once the cap is reached. A day with one class shows its second seat as open, and a day with none is a single line.</li>
     <li><strong>It stays current.</strong> The list reloads every 30 seconds and when the tab regains focus, so a class booked in another tab appears without a manual refresh.</li>
     <li><strong>It is read-only.</strong> A mentor cannot cancel, move or decline a class in v1.</li>
   </ul>
@@ -1383,7 +1404,8 @@ flowchart TB
         <tr><td>Opening <code>/mentor</code></td><td>The roster of ten mentors to choose from</td></tr>
         <tr><td>Classes are loading, or failed to load</td><td>Placeholder rows; on failure, "We couldn't load your classes" with a retry</td></tr>
         <tr><td>No classes in the next 14 days</td><td>"No trial classes booked yet"</td></tr>
-        <tr><td>A day at the cap</td><td>"2 of 2 · full" beside the date</td></tr>
+        <tr><td>A day with one class</td><td>"1 of 2", the class, and an open seat beside it</td></tr>
+        <tr><td>A day at the cap</td><td>"2 of 2, full" beside the date</td></tr>
         <tr><td>A class that has ended</td><td>Still listed under its day, marked "Completed"</td></tr>
         <tr><td>A new booking arrives</td><td>It appears within 30 seconds, or at once when the tab regains focus</td></tr>
         <tr><td>An unknown mentor in the URL</td><td>"We can't find that mentor", with a link back to the roster</td></tr>
@@ -1403,7 +1425,7 @@ flowchart TB
         <tr><td class="nowrap">API tests</td><td>The happy path, each error code, an idempotent replay, the duplicate-email rule, the response shapes, and the mentor schedule: grouping by India date, the daily count, the derived completed status</td><td>FastAPI's test client with a temporary database and a fixed clock</td></tr>
         <tr><td class="nowrap">Concurrency tests</td><td>The three cases in <a href="#concurrency">section 10</a></td><td>Real threads against a file database</td></tr>
         <tr><td class="nowrap">Constraint tests</td><td>Each unique index rejects the row it exists to reject</td><td>Direct inserts that bypass the service</td></tr>
-        <tr><td class="nowrap">Component tests</td><td>The slot list, the fully booked notice, the "slot taken" recovery, the mentor dashboard's day groups and cap badge</td><td>Vitest with mocked responses</td></tr>
+        <tr><td class="nowrap">Frontend tests</td><td>Time formatting, the slot rules, the API client's error handling, and each screen's states: the timetable, the full-time notice, form validation, every booking error and its recovery, the confirmation page, the mentor dashboard's seats and cap</td><td>Vitest and Testing Library with a mocked <code>fetch</code></td></tr>
       </tbody>
     </table>
   </div>
@@ -1411,7 +1433,7 @@ flowchart TB
   <p>Today is in December and the horizon is 14 days, so the live app cannot reach March. Setting <code>DEMO_NOW=2027-03-10T12:00:00Z</code> starts the injected clock at that instant, and it runs forward from there. A reviewer can then watch New York's slots shift across 14 March while London's stay put until the 28th.</p>
   <h3>Not covered</h3>
   <ul>
-    <li>End-to-end browser tests. The flow is short and the logic sits behind the API, where it is tested directly.</li>
+    <li>End-to-end browser tests in the repository. The flow is short and the logic sits behind the API, where it is tested directly. During development the built app was walked through in headless Chrome against the real API, at phone and desktop widths, with an accessibility scan of each screen; that script is not part of the submission.</li>
     <li>Load testing. The expected volume is about 20 bookings a day.</li>
   </ul>
 </section>
