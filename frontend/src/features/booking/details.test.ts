@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 
 import {
   firstInvalidField,
-  fromServerProblems,
+  fromRefusedFields,
   toBookingRequest,
   validateDetails,
   type Details,
@@ -52,21 +52,16 @@ describe("validateDetails", () => {
   })
 })
 
-describe("fromServerProblems", () => {
-  it("places each problem beside its field, and keeps the rest for the whole form", () => {
-    expect(
-      fromServerProblems([
-        { field: "parent.email", message: "value is not a valid email address" },
-        { field: "child.grade", message: "Input should be less than or equal to 12" },
-        { field: "start_utc", message: "Input should be a valid datetime" },
-      ]),
-    ).toEqual({
-      fields: {
-        email: "value is not a valid email address",
-        grade: "Input should be less than or equal to 12",
-      },
-      general: ["Input should be a valid datetime"],
+describe("fromRefusedFields", () => {
+  it("says in the form's own words what to fix beside each field the server refused", () => {
+    expect(fromRefusedFields(["parent.email", "child.grade", "start_utc"])).toEqual({
+      email: "Check your email address. It should look like name@example.com.",
+      grade: "Enter a grade from 1 to 12, or leave it empty.",
     })
+  })
+
+  it("has nothing to say about a refusal of something the parent did not type", () => {
+    expect(fromRefusedFields(["start_utc"])).toEqual({})
   })
 })
 

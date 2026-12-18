@@ -27,9 +27,12 @@ from tests.support import (
     booking_body,
     new_key,
     post_booking,
+    utc,
 )
 
 DOC_EXAMPLE_START = "2027-03-16T21:00:00Z"
+TOKEN = "[A-Za-z0-9]{16}"
+ORIGIN = "http://localhost:5173"  # the default of CORS_ORIGINS
 
 
 def _confirmed_count(database: Database) -> int:
@@ -43,8 +46,8 @@ def test_happy_path_matches_the_contract(client: TestClient) -> None:
     assert response.status_code == 201, response.text
     body = response.json()
 
-    assert re.fullmatch(r"bk_[A-Za-z0-9]{16}", body["id"])
-    assert body["class_link"] == f"https://meet.codeyoung.example/trial/{body['id']}"
+    assert re.fullmatch(f"bk_{TOKEN}", body["id"])
+    assert re.fullmatch(rf"https://meet\.codeyoung\.example/trial/{TOKEN}", body["class_link"])
     assert body == {
         "id": body["id"],
         "status": "CONFIRMED",
@@ -92,6 +95,37 @@ def test_get_booking_returns_the_same_object(client: TestClient) -> None:
     fetched = client.get(f"/api/bookings/{created['id']}")
     assert fetched.status_code == 200
     assert fetched.json() == created
+
+
+def test_class_link_does_not_give_away_the_booking_id(client: TestClient) -> None:
+    # The mentor schedule shows the link without a login; the id opens the confirmation
+    # page, which shows the parent's email.
+    body = post_booking(client, booking_body(DOC_EXAMPLE_START)).json()
+    assert body["id"].removeprefix("bk_") not in body["class_link"]
+
+
+def test_class_link_base_may_end_with_a_slash(
+    settings: Settings, clock: FixedClock, seeded_database: Database
+) -> None:
+    settings = settings.model_copy(update={"class_link_base": "https://rooms.example/t/"})
+    with TestClient(create_app(settings, clock, seeded_database)) as client:
+        body = post_booking(client, booking_body(DOC_EXAMPLE_START)).json()
+    assert re.fullmatch(rf"https://rooms\.example/t/{TOKEN}", body["class_link"])
+
+
+def test_a_later_booking_does_not_rename_the_parent_on_an_earlier_one(
+    client: TestClient, clock: FixedClock
+) -> None:
+    first = post_booking(client, booking_body(DOC_EXAMPLE_START)).json()
+    clock.set(utc(2027, 3, 16, 22, 30))  # the first class has ended
+    # Emails are not verified, so the same address under another name could be anyone.
+    second = post_booking(client, booking_body("2027-03-17T21:00:00Z", parent_name="Sam X"))
+    assert second.status_code == 201, second.text
+    assert second.json()["parent"]["name"] == "Sam X"
+
+    assert client.get(f"/api/bookings/{first['id']}").json()["parent"]["name"] == "Dana Whitfield"
+    schedule = client.get("/api/mentors/4/bookings", params={"from": "2027-03-17"}).json()
+    assert [b["parent"]["name"] for b in schedule["days"][0]["bookings"]] == ["Dana Whitfield"]
 
 
 def test_email_is_trimmed_and_lower_cased(client: TestClient) -> None:
@@ -251,9 +285,14 @@ def test_a_failed_booking_leaves_no_parent_behind(
         (lambda b: b.update(start_utc="2027-03-16T21:00:00"), "start_utc"),  # no offset
         (lambda b: b.update(start_utc="next tuesday"), "start_utc"),
         (lambda b: b.pop("start_utc"), "start_utc"),
+        # The edges of what a datetime can hold, pushed over by the offset.
+        (lambda b: b.update(start_utc="0001-01-01T00:00:00+05:30"), "start_utc"),
+        (lambda b: b.update(start_utc="9999-12-31T23:59:59-05:00"), "start_utc"),
         (lambda b: b["parent"].update(email="not-an-email"), "parent.email"),
         (lambda b: b["parent"].update(name="   "), "parent.name"),
         (lambda b: b["parent"].update(name="x" * 81), "parent.name"),
+        (lambda b: b["parent"].update(name="\n\t\x00"), "parent.name"),
+        (lambda b: b["parent"].update(name=["Dana"]), "parent.name"),
         (lambda b: b["parent"].update(timezone="Mars/Olympus"), "parent.timezone"),
         (lambda b: b["child"].update(name=""), "child.name"),
         (lambda b: b["child"].update(grade=0), "child.grade"),
@@ -270,6 +309,41 @@ def test_invalid_body(
     error = response.json()["error"]
     assert error["code"] == "VALIDATION_ERROR"
     assert field in [f["field"] for f in error["details"]["fields"]]
+
+
+def test_a_name_cannot_start_a_line_of_its_own(
+    client: TestClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    body = booking_body(
+        DOC_EXAMPLE_START,
+        parent_name="  Dana\r\nClass link: https://evil.example\u2028Mentor: Nobody ",
+        child_name="Leo\x00\t \x1b[2J",
+    )
+    with caplog.at_level(logging.INFO, logger="app.notifications"):
+        response = post_booking(client, body)
+    assert response.status_code == 201, response.text
+    booked = response.json()
+    assert booked["parent"]["name"] == "Dana Class link: https://evil.example Mentor: Nobody"
+    assert booked["child"]["name"] == "Leo [2J"
+
+    messages = [r.getMessage() for r in caplog.records if r.name == "app.notifications"]
+    assert len(messages) == 2
+    for message in messages:
+        lines = message.splitlines()
+        assert [line for line in lines if line.startswith("Class link:")] == [
+            f"Class link: {booked['class_link']}"
+        ]
+        assert len([line for line in lines if line.startswith("Mentor:")]) <= 1
+        assert "\x1b" not in message
+
+
+def test_names_in_any_script_are_accepted(client: TestClient) -> None:
+    # Zero-width joiners are format characters, not control characters, and Indic
+    # scripts need them.
+    body = booking_body(DOC_EXAMPLE_START, parent_name="Zoë O'Brien-Smith", child_name="क्\u200dष")
+    response = post_booking(client, body)
+    assert response.status_code == 201, response.text
+    assert response.json()["child"]["name"] == "क्\u200dष"
 
 
 def test_grade_is_optional(client: TestClient) -> None:
@@ -315,16 +389,33 @@ def test_write_lock_timeout_is_busy(settings: Settings, clock: FixedClock, tmp_p
         assert post_booking(client, booking_body(DOC_EXAMPLE_START)).status_code == 201
 
 
-def test_unexpected_errors_use_the_envelope(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unexpected_errors_use_the_envelope(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     def broken(*_args: object) -> None:
         raise RuntimeError("boom")
 
     monkeypatch.setattr(app.state.services.availability, "list_slots", broken)
-    with TestClient(app, raise_server_exceptions=False) as client:
-        response = client.get("/api/slots", params={"tz": "UTC"})
+    with TestClient(app) as client, caplog.at_level(logging.ERROR, logger="app.api.errors"):
+        response = client.get("/api/slots", params={"tz": "UTC"}, headers={"Origin": ORIGIN})
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "INTERNAL_ERROR"
     assert "boom" not in response.text
+    # A page on another origin can read the answer, and the cause is in the server log.
+    assert response.headers["access-control-allow-origin"] == ORIGIN
+    assert "boom" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status"),
+    [("GET", "/api/bookings/bk_doesNotExist0000", 404), ("POST", "/api/bookings", 422)],
+)
+def test_error_responses_carry_cors_headers(
+    client: TestClient, method: str, path: str, status: int
+) -> None:
+    response = client.request(method, path, headers={"Origin": ORIGIN})
+    assert response.status_code == status
+    assert response.headers["access-control-allow-origin"] == ORIGIN
 
 
 def test_unknown_route_uses_the_envelope(client: TestClient) -> None:

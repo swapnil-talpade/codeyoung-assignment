@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest"
 import { createBooking, getBooking, getMentorSchedule, getSlots } from "@/api/client"
 import {
   ApiError,
-  fieldProblems,
   isZoneRejection,
+  refusedFields,
   NetworkError,
   slotAlternatives,
 } from "@/api/errors"
@@ -86,15 +86,13 @@ describe("error answers", () => {
   it("reads the field paths of a validation error", async () => {
     mockApi({
       "POST /api/bookings": errorResponse(422, "VALIDATION_ERROR", "Check the fields.", {
-        fields: [{ field: "parent.email", message: "Not a valid email address." }],
+        fields: [{ field: "parent.email", message: "Not a valid email address." }, "not a field"],
       }),
     })
 
     const error = await caught(createBooking(request, "key-0001-abcd"))
 
-    expect(error instanceof ApiError && fieldProblems(error)).toEqual([
-      { field: "parent.email", message: "Not a valid email address." },
-    ])
+    expect(error instanceof ApiError && refusedFields(error)).toEqual(["parent.email"])
   })
 
   it("reads the alternatives of an unavailable slot", async () => {
@@ -139,5 +137,46 @@ describe("network failures", () => {
     const error = await caught(createBooking(request, "key-0001-abcd"))
 
     expect(error).toBeInstanceOf(NetworkError)
+  })
+
+  it("gives every request a time limit, and still lets the caller cancel", async () => {
+    const { fetchMock } = mockApi({ "GET /api/slots": jsonResponse(200, newYorkSlots()) })
+    const caller = new AbortController()
+
+    await getSlots("America/New_York", caller.signal)
+
+    const sent = fetchMock.mock.calls[0][1]?.signal
+    expect(sent).toBeInstanceOf(AbortSignal)
+    expect(sent).not.toBe(caller.signal)
+    expect(sent?.aborted).toBe(false)
+    caller.abort()
+    expect(sent?.aborted).toBe(true)
+  })
+
+  it("reports running out of time like a lost request", async () => {
+    // Thrown, not passed as an answer: jsdom's DOMException is not an instance of Error.
+    const { fetchMock } = mockApi({
+      "POST /api/bookings": () => {
+        throw new DOMException("The operation timed out.", "TimeoutError")
+      },
+    })
+
+    const error = await caught(createBooking(request, "key-0001-abcd"))
+
+    expect(error).toBeInstanceOf(NetworkError)
+    expect(fetchMock.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it("lets a cancelled request pass through as an abort, not a failure", async () => {
+    mockApi({
+      "GET /api/slots": () => {
+        throw new DOMException("The operation was aborted.", "AbortError")
+      },
+    })
+
+    const error = await caught(getSlots("America/New_York"))
+
+    expect(error).toMatchObject({ name: "AbortError" })
+    expect(error).not.toBeInstanceOf(NetworkError)
   })
 })

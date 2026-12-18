@@ -1,7 +1,7 @@
 /** Time zones the parent can choose from, and how each is named on screen. */
 
 export const FALLBACK_ZONE = "America/New_York"
-export const MENTOR_ZONE = "Asia/Kolkata"
+const MENTOR_ZONE = "Asia/Kolkata"
 
 export interface ZoneOption {
   zone: string

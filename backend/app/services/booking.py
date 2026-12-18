@@ -21,7 +21,7 @@ from app.domain.errors import (
     SlotUnavailable,
 )
 from app.domain.slots import check_bookable, slot_states
-from app.domain.timeutils import load_zone, render_local
+from app.domain.timeutils import load_zone
 from app.models import Booking, BookingStatus, Parent
 from app.repositories import bookings as bookings_repo
 from app.repositories import mentors as mentors_repo
@@ -40,7 +40,7 @@ from app.services.notifications import send_booking_notifications
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
-_PUBLIC_ID_ALPHABET = string.ascii_letters + string.digits
+_TOKEN_ALPHABET = string.ascii_letters + string.digits
 
 
 class BookingService:
@@ -154,14 +154,16 @@ class BookingService:
         if parent is None:
             parent = Parent(email=request.parent.email, created_at=now)
             parents_repo.add(session, parent)
-        parent.name = request.parent.name
-        parent.timezone = request.parent.timezone
 
-        public_id = "bk_" + "".join(secrets.choice(_PUBLIC_ID_ALPHABET) for _ in range(16))
+        public_id = f"bk_{_random_token()}"
+        # The link has a token of its own. The mentor schedule shows it without a login,
+        # and the booking id opens the confirmation page, which has the parent's email.
+        class_link = f"{settings.class_link_base.rstrip('/')}/{_random_token()}"
         booking = Booking(
             public_id=public_id,
             parent=parent,
             mentor=mentor,
+            parent_name=request.parent.name,
             child_name=request.child.name,
             child_grade=request.child.grade,
             start_utc=start,
@@ -171,7 +173,7 @@ class BookingService:
             mentor_local_date=assignment.capacity_date,
             capacity_seq=assignment.seat,
             status=BookingStatus.CONFIRMED,
-            class_link=f"{settings.class_link_base}/{public_id}",
+            class_link=class_link,
             idempotency_key=idempotency_key,
             created_at=now,
         )
@@ -187,6 +189,11 @@ class BookingService:
             logger.exception("Could not send notifications for booking %s", booking.id)
 
 
+def _random_token() -> str:
+    """Sixteen random letters and digits: about 95 bits, too many to guess."""
+    return "".join(secrets.choice(_TOKEN_ALPHABET) for _ in range(16))
+
+
 def booking_out(booking: Booking, now: datetime) -> BookingOut:
     """The booking as the parent sees it. Call while the session is open."""
     return BookingOut(
@@ -195,14 +202,14 @@ def booking_out(booking: Booking, now: datetime) -> BookingOut:
         start_utc=booking.start_utc,
         end_utc=booking.end_utc,
         class_link=booking.class_link,
-        parent=ParentOut(name=booking.parent.name, email=booking.parent.email),
+        parent=ParentOut(name=booking.parent_name, email=booking.parent.email),
         child=ChildOut(name=booking.child_name, grade=booking.child_grade),
         mentor=MentorPublicOut(name=booking.mentor.name, bio=booking.mentor.bio),
-        parent_time=LocalTimesOut.model_validate(
-            render_local(booking.start_utc, booking.end_utc, load_zone(booking.parent_timezone))
+        parent_time=LocalTimesOut.render(
+            booking.start_utc, booking.end_utc, booking.parent_timezone
         ),
-        mentor_time=LocalTimesOut.model_validate(
-            render_local(booking.start_utc, booking.end_utc, load_zone(booking.mentor_timezone))
+        mentor_time=LocalTimesOut.render(
+            booking.start_utc, booking.end_utc, booking.mentor_timezone
         ),
         created_at_utc=booking.created_at,
     )

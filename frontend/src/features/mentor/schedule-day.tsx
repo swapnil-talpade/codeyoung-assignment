@@ -21,7 +21,7 @@ export function ScheduleDay({ day, cap }: { day: MentorDay; cap: number }) {
       {day.bookings.length > 0 ? (
         <ul className="grid gap-3 sm:grid-cols-2">
           {day.bookings.map((mentorClass) => (
-            <li key={mentorClass.id}>
+            <li key={mentorClass.start_utc}>
               <ClassSeat mentorClass={mentorClass} />
             </li>
           ))}

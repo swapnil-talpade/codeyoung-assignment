@@ -16,8 +16,9 @@ import { placeName } from "@/lib/zones"
 
 export function MentorSchedulePage() {
   const { mentorId = "" } = useParams()
-  // Mentor ids are plain numbers, so anything else cannot be one and is not worth asking about.
-  if (!/^\d+$/.test(mentorId)) return mentorNotFound()
+  // Mentor ids are small plain numbers, so anything else cannot be one and is not worth
+  // asking about. Nine digits also keeps the number exact when it is put back in a URL.
+  if (!/^\d{1,9}$/.test(mentorId)) return mentorNotFound()
   return <MentorScheduleView mentorId={Number(mentorId)} />
 }
 

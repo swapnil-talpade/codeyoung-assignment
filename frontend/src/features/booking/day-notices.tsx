@@ -1,17 +1,16 @@
 import type { Slot, SlotDay } from "@/api/types"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import { TimeSlot } from "@/components/ui/time-slot"
+import { TimeSlot, TimeSlotGrid } from "@/components/ui/time-slot"
 import {
   dayAvailability,
-  inTimeOrder,
   nearestOpenSlots,
   nearestOpenSlotToDay,
   shortDate,
   slotDate,
   slotTime,
 } from "@/features/booking/slot-logic"
-import { formatClock, formatLongDate, zoneMark } from "@/lib/time"
+import { formatClock, formatLongDate, startReading, zoneMark } from "@/lib/time"
 
 interface ClosedDayNoticeProps {
   day: SlotDay
@@ -58,7 +57,7 @@ interface FullSlotNoticeProps {
 
 /** Shown beside a full time the parent picked: why, and the three nearest open times. */
 export function FullSlotNotice({ slot, days, withZone, onChoose, className }: FullSlotNoticeProps) {
-  const nearest = inTimeOrder(nearestOpenSlots(days, slot.start_utc))
+  const nearest = nearestOpenSlots(days, slot.start_utc)
 
   return (
     <Alert className={className}>
@@ -70,7 +69,7 @@ export function FullSlotNotice({ slot, days, withZone, onChoose, className }: Fu
             : "Every mentor who teaches then is booked, and no other times are open in the next two weeks."}
         </p>
         {nearest.length > 0 ? (
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2">
+          <TimeSlotGrid>
             {nearest.map((open) => (
               <li key={open.start_utc}>
                 <TimeSlot
@@ -81,7 +80,7 @@ export function FullSlotNotice({ slot, days, withZone, onChoose, className }: Fu
                 />
               </li>
             ))}
-          </ul>
+          </TimeSlotGrid>
         ) : null}
       </AlertDescription>
     </Alert>
@@ -91,5 +90,5 @@ export function FullSlotNotice({ slot, days, withZone, onChoose, className }: Fu
 /** Another day's date, or the zone on a clock-change day, so each time is unambiguous. */
 function nearestNote(open: Slot, full: Slot, withZone: boolean): string | undefined {
   if (slotDate(open) !== slotDate(full)) return shortDate(open)
-  return withZone ? zoneMark({ abbr: open.tz_abbr, offset: open.utc_offset }) : undefined
+  return withZone ? zoneMark(startReading(open)) : undefined
 }

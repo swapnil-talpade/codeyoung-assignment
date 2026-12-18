@@ -85,6 +85,16 @@ def bookable_range(
     return now + min_notice, now + horizon
 
 
+def bookable_dates(now: datetime, horizon: timedelta, zone: ZoneInfo) -> int:
+    """How many of the zone's calendar dates, today included, the horizon reaches.
+
+    A 14-day horizon ends at this time of day on the fifteenth date, so the count is as
+    a rule one more than the horizon has days. A clock change on the way can move the
+    end across midnight, and the count with it.
+    """
+    return (local_date(now + horizon, zone) - local_date(now, zone)).days + 1
+
+
 def check_bookable(
     start_utc: datetime,
     now: datetime,

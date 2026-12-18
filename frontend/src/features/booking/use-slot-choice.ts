@@ -9,6 +9,16 @@ export interface Choice {
 }
 
 /**
+ * 128 random bits as 32 hex digits. Not crypto.randomUUID, which browsers provide only on
+ * HTTPS and localhost: on a plain http:// address, such as the dev server opened from a
+ * phone, it is missing and choosing a time would do nothing.
+ */
+function newKey(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
+}
+
+/**
  * The parent's place in the timetable: the day in view, the time they have chosen, and
  * a full time they are looking at.
  *
@@ -25,7 +35,7 @@ export function useSlotChoice() {
   const choose = useCallback((slot: Slot): Choice => {
     let key = keys.current.get(slot.start_utc)
     if (!key) {
-      key = crypto.randomUUID()
+      key = newKey()
       keys.current.set(slot.start_utc, key)
     }
     const choice = { slot, key }

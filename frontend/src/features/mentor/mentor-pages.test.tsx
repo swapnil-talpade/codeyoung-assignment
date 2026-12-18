@@ -78,7 +78,7 @@ describe("a mentor's classes", () => {
     expect(within(day).queryByText("Open seat")).not.toBeInTheDocument()
     expect(within(day).getByRole("link", { name: "Join class with Freya" })).toHaveAttribute(
       "href",
-      "https://meet.codeyoung.example/trial/bk_Xw41pRz8QeLd0aTn",
+      "https://meet.codeyoung.example/trial/Rm7cJ1yQwE5nUb3G",
     )
   })
 
@@ -162,7 +162,7 @@ describe("a mentor's classes while the page stays open", () => {
     const withNewBooking = ananyaSchedule()
     const [friday] = withNewBooking.days.slice(-1)
     const [leo] = withNewBooking.days[1].bookings
-    friday.bookings = [{ ...leo, id: "bk_New0000000000000", child: { name: "Ivy", grade: 3 } }]
+    friday.bookings = [{ ...leo, child: { name: "Ivy", grade: 3 } }]
     friday.booked_count = 1
 
     mockApi({

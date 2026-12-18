@@ -7,7 +7,8 @@ from app.config import Settings
 from app.db import Database
 from app.domain.clock import Clock
 from app.domain.errors import MentorNotFound
-from app.domain.timeutils import load_zone, local_date, render_local, resolve_date_range
+from app.domain.slots import bookable_dates
+from app.domain.timeutils import load_zone, local_date, resolve_date_range
 from app.models import Booking
 from app.repositories import bookings as bookings_repo
 from app.repositories import mentors as mentors_repo
@@ -42,7 +43,8 @@ class MentorScheduleService:
         """A mentor's confirmed and completed classes on a range of their own dates.
 
         Every date in the range is returned, and ``booked_count`` is the number the cap is
-        compared with. The parent's email is never included.
+        compared with. Nothing that identifies the booking to its parent is included:
+        not their email, and not the booking id that opens their confirmation page.
         """
         now = self._clock.now()
         with self._db.read_session() as session:
@@ -54,7 +56,9 @@ class MentorScheduleService:
                 first,
                 last,
                 today=local_date(now, zone),
-                default_days=self._settings.horizon_days,
+                # Every date a class can be booked on, so one booked for the last of them
+                # is on the page from the start.
+                default_days=bookable_dates(now, self._settings.horizon, zone),
                 max_days=MAX_SCHEDULE_DAYS,
             )
             bookings = bookings_repo.confirmed_for_mentor_on_capacity_dates(
@@ -86,17 +90,16 @@ class MentorScheduleService:
 
 def _class_out(booking: Booking, now: datetime) -> MentorClassOut:
     return MentorClassOut(
-        id=booking.public_id,
         status=booking.status_at(now),
         start_utc=booking.start_utc,
         end_utc=booking.end_utc,
-        mentor_time=LocalTimesOut.model_validate(
-            render_local(booking.start_utc, booking.end_utc, load_zone(booking.mentor_timezone))
+        mentor_time=LocalTimesOut.render(
+            booking.start_utc, booking.end_utc, booking.mentor_timezone
         ),
-        parent_time=LocalTimesOut.model_validate(
-            render_local(booking.start_utc, booking.end_utc, load_zone(booking.parent_timezone))
+        parent_time=LocalTimesOut.render(
+            booking.start_utc, booking.end_utc, booking.parent_timezone
         ),
-        parent=ParentNameOut(name=booking.parent.name),
+        parent=ParentNameOut(name=booking.parent_name),
         child=ChildOut(name=booking.child_name, grade=booking.child_grade),
         class_link=booking.class_link,
     )

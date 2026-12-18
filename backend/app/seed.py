@@ -12,6 +12,8 @@ import logging
 from dataclasses import dataclass
 from datetime import time
 
+from sqlalchemy import inspect
+
 from app.config import Settings
 from app.db import Database
 from app.models import AvailabilityRule, Base, Mentor
@@ -77,6 +79,24 @@ def create_schema(database: Database) -> None:
     Base.metadata.create_all(database.write_engine)
 
 
+def check_schema(database: Database) -> None:
+    """Stops with instructions if the file was made by another version of the models.
+
+    ``create_all`` adds missing tables but never alters one that exists, and there are no
+    migrations, so such a file would otherwise fail on its first query or insert.
+    """
+    with database.read_engine.connect() as connection:
+        inspector = inspect(connection)
+        for table in Base.metadata.sorted_tables:
+            in_file = {column["name"] for column in inspector.get_columns(table.name)}
+            if in_file != {column.name for column in table.columns}:
+                raise RuntimeError(
+                    f"The database was made by another version of this app: the columns of "
+                    f"table {table.name!r} are not the ones it expects. Recreate the "
+                    f"database with `uv run python -m app.seed`, which deletes all bookings."
+                )
+
+
 def seed_if_empty(database: Database) -> bool:
     """Seed the mentors unless there are some already. Returns whether it seeded."""
     with database.write_session.begin() as session:
@@ -87,8 +107,10 @@ def seed_if_empty(database: Database) -> bool:
 
 
 def prepare(database: Database) -> None:
-    """What the app does at startup: create missing tables, and seed an empty database."""
+    """What the app does at startup: create missing tables, refuse a file made by another
+    version of the models, and seed an empty database."""
     create_schema(database)
+    check_schema(database)
     if seed_if_empty(database):
         logger.info("Seeded %d mentors", len(SEED_MENTORS))
 

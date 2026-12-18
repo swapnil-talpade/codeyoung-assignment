@@ -74,4 +74,18 @@ function TimeSlot({
   )
 }
 
-export { TimeSlot }
+/** The list the cells sit in: as many columns as fit, each wide enough for "12:00 PM". */
+function TimeSlotGrid({ className, ...props }: React.ComponentProps<"ul">) {
+  return (
+    <ul
+      data-slot="time-slot-grid"
+      className={cn(
+        "grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+export { TimeSlot, TimeSlotGrid }

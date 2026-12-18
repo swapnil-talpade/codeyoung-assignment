@@ -59,8 +59,6 @@
   --color-primary-foreground: var(--primary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
@@ -100,8 +98,6 @@
      the chosen time and nothing else. */
   --muted: #e8ebf0;
   --muted-foreground: var(--ink-soft);
-  --accent: var(--muted);
-  --accent-foreground: var(--ink);
   --destructive: var(--red-pen);
   /* Ruled lines. Decorative, so they may be faint. */
   --border: color-mix(in srgb, var(--ink) 14%, transparent);

@@ -12,6 +12,7 @@ from app.domain.slots import (
     SlotState,
     SlotStatus,
     WeeklyHours,
+    bookable_dates,
     check_bookable,
     is_on_grid,
     nearest_available,
@@ -69,6 +70,25 @@ def test_check_bookable_rejects(start: datetime, reason: NotBookableReason) -> N
     with pytest.raises(SlotNotBookable) as raised:
         check_bookable(start, NOW, HOUR, timedelta(hours=2), timedelta(days=14))
     assert raised.value.reason is reason
+
+
+@pytest.mark.parametrize(
+    ("now", "zone", "count"),
+    [
+        (utc(2027, 3, 10, 12), "UTC", 15),  # ends at noon on the fifteenth date
+        (utc(2027, 3, 16, 21), "Asia/Kolkata", 15),
+        # 11:30 PM in New York on 6 March; the clocks go forward on the 14th, so 14 days
+        # of 24 hours end at 12:30 AM on the 21st, a sixteenth date.
+        (utc(2027, 3, 7, 4, 30), "America/New_York", 16),
+        # 12:30 AM in London on 20 October; the clocks go back on the 31st, so the end
+        # is 11:30 PM on 2 November, the fourteenth date.
+        (utc(2027, 10, 19, 23, 30), "Europe/London", 14),
+    ],
+)
+def test_bookable_dates_counts_the_dates_the_horizon_reaches(
+    now: datetime, zone: str, count: int
+) -> None:
+    assert bookable_dates(now, timedelta(days=14), ZoneInfo(zone)) == count
 
 
 @pytest.mark.parametrize("start", [utc(2027, 3, 10, 14), utc(2027, 3, 24, 11)])

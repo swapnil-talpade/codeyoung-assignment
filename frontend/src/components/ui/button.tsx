@@ -10,13 +10,11 @@ const buttonVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary/85",
         outline: "border-input bg-card text-foreground hover:bg-muted",
-        ghost: "text-foreground hover:bg-muted",
         link: "text-link underline decoration-1 underline-offset-4 hover:decoration-2",
       },
       size: {
         default: "h-11 px-5 text-base",
         compact: "h-11 px-3 text-base",
-        icon: "size-11",
       },
     },
     // A link has no box, so side padding would only push its text out of line with
@@ -52,4 +50,4 @@ function Button({
   )
 }
 
-export { Button, buttonVariants }
+export { Button }

@@ -114,15 +114,45 @@ def test_slots_beyond_the_horizon_are_not_listed(client: TestClient) -> None:
     assert all(s["start_utc"] < "2027-03-24T12:00:00Z" for s in beyond["slots"])
 
 
-def test_defaults_to_a_fortnight_from_today_in_the_parents_zone(
+def test_defaults_to_every_date_a_class_can_be_booked_on_in_the_parents_zone(
     client: TestClient, clock: FixedClock
 ) -> None:
     clock.set(utc(2027, 3, 16, 21))  # still Tuesday in New York, already Wednesday in India
     new_york = _slots(client, tz="America/New_York")
     india = _slots(client, tz="Asia/Kolkata")
-    assert (new_york["from"], new_york["to"]) == ("2027-03-16", "2027-03-29")
-    assert (india["from"], india["to"]) == ("2027-03-17", "2027-03-30")
-    assert len(new_york["days"]) == 14
+    # The horizon ends at 5:00 PM on 30 March in New York, 2:30 AM on the 31st in India.
+    assert (new_york["from"], new_york["to"]) == ("2027-03-16", "2027-03-30")
+    assert (india["from"], india["to"]) == ("2027-03-17", "2027-03-31")
+    assert len(new_york["days"]) == 15
+
+
+def test_the_last_slot_that_can_be_booked_is_listed_by_default(
+    client: TestClient, clock: FixedClock
+) -> None:
+    clock.set(utc(2027, 3, 16, 21))
+    listed = [
+        s["start_utc"]
+        for day in _slots(client, tz="America/New_York")["days"]
+        for s in day["slots"]
+    ]
+    assert listed[-1] == "2027-03-30T20:00:00Z"  # an hour inside the horizon
+
+    booked = post_booking(client, booking_body(listed[-1]))
+    assert booked.status_code == 201, booked.text
+    refused = post_booking(client, booking_body("2027-03-30T21:00:00Z", email="other@example.com"))
+    assert refused.json()["error"]["code"] == "SLOT_NOT_BOOKABLE"
+
+
+def test_a_range_cannot_be_longer_than_the_dates_that_can_be_booked(client: TestClient) -> None:
+    whole = client.get("/api/slots", params={"tz": "UTC", "from": "2027-03-10", "to": "2027-03-24"})
+    assert whole.status_code == 200
+    longer = client.get(
+        "/api/slots", params={"tz": "UTC", "from": "2027-03-10", "to": "2027-03-25"}
+    )
+    assert longer.status_code == 422
+    assert longer.json()["error"]["details"]["fields"] == [
+        {"field": "to", "message": "The range may not be longer than 15 days."}
+    ]
 
 
 def test_london_spring_forward_day(client: TestClient, clock: FixedClock) -> None:
@@ -176,8 +206,11 @@ def test_new_york_shifts_across_14_march_while_london_stays(
         ({}, "tz"),
         ({"tz": "UTC", "from": "2027-02-30"}, "from"),
         ({"tz": "UTC", "from": "16/03/2027"}, "from"),
-        ({"tz": "UTC", "from": "2027-03-10", "to": "2027-03-24"}, "to"),  # 15 days
         ({"tz": "UTC", "from": "2027-03-12", "to": "2027-03-11"}, "to"),
+        # Dates so near the edge of the calendar that adding a day would overflow.
+        ({"tz": "Asia/Kolkata", "from": "9999-12-25"}, "from"),
+        ({"tz": "Asia/Kolkata", "from": "0001-01-01"}, "from"),
+        ({"tz": "UTC", "from": "9999-12-31", "to": "9999-12-31"}, "to"),
     ],
 )
 def test_invalid_parameters(client: TestClient, params: dict[str, str], field: str) -> None:

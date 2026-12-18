@@ -1,6 +1,6 @@
-import { screen, within } from "@testing-library/react"
+import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import type { UserEvent } from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import type { SlotsResponse } from "@/api/types"
 import {
@@ -86,6 +86,7 @@ describe("booking a class", () => {
     await expectConfirmation()
     expect(router.state.location.pathname).toBe("/bookings/bk_9f3KqT7xLm2VbN4c")
     expect(screen.getByRole("heading", { level: 1 })).toHaveFocus()
+    expect(screen.queryByText("Your first try at booking had gone through.")).not.toBeInTheDocument()
 
     const [post] = posts(requests)
     expect(post.body).toEqual({
@@ -124,24 +125,65 @@ describe("booking a class", () => {
     expect(name).not.toHaveAccessibleDescription()
   })
 
-  it("shows the server's objection beside the field it is about", async () => {
+  it("says in its own words what to fix beside a field the server refused", async () => {
+    const serverWording = "value is not a valid email address: An email address cannot have two periods in a row."
     mockApi({
       "GET /api/slots": jsonResponse(200, newYorkSlots()),
       "POST /api/bookings": errorResponse(422, "VALIDATION_ERROR", "Invalid request", {
-        fields: [{ field: "parent.email", message: "The domain example.invalid does not exist." }],
+        fields: [{ field: "parent.email", message: serverWording }],
       }),
     })
     const { user } = await openAndChooseFivePm()
-    await fillDetails(user, "dana@example.invalid")
+    await fillDetails(user, "dana@example..com")
     await user.click(bookButton())
 
+    const ownWording = "Check your email address. It should look like name@example.com."
     const email = screen.getByLabelText("Your email")
-    expect(await screen.findByText("The domain example.invalid does not exist.")).toBeInTheDocument()
-    expect(email).toHaveAccessibleDescription("The domain example.invalid does not exist.")
+    expect(await screen.findByText(ownWording)).toBeInTheDocument()
+    expect(email).toHaveAccessibleDescription(ownWording)
     expect(email).toHaveFocus()
+    expect(screen.queryByText(serverWording)).not.toBeInTheDocument()
 
     await user.clear(email)
-    expect(screen.queryByText("The domain example.invalid does not exist.")).not.toBeInTheDocument()
+    expect(screen.queryByText(ownWording)).not.toBeInTheDocument()
+  })
+
+  it("keeps a refusal of something the parent did not type out of sight", async () => {
+    mockApi({
+      "GET /api/slots": jsonResponse(200, newYorkSlots()),
+      "POST /api/bookings": errorResponse(422, "VALIDATION_ERROR", "Invalid request", {
+        fields: [{ field: "start_utc", message: "Input should be a valid datetime" }],
+      }),
+    })
+    const { user } = await openAndChooseFivePm()
+    await fillDetails(user)
+    await user.click(bookButton())
+
+    expect(await screen.findByText("Something went wrong on our side.")).toBeInTheDocument()
+    expect(screen.queryByText("Input should be a valid datetime")).not.toBeInTheDocument()
+  })
+
+  it("lets a time be chosen where the browser has no crypto.randomUUID", async () => {
+    // Browsers leave it out on a plain http:// address that is not localhost.
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    const { requests } = mockApi({
+      "GET /api/slots": jsonResponse(200, newYorkSlots()),
+      "POST /api/bookings": jsonResponse(201, booking()),
+    })
+    const { user } = await openAndChooseFivePm()
+    await fillDetails(user)
+    await user.click(bookButton())
+
+    await expectConfirmation()
+    expect(keyOf(posts(requests)[0])).toMatch(/^[0-9a-f]{32}$/)
+  })
+
+  it("does not cut a long email address short", async () => {
+    mockApi({ "GET /api/slots": jsonResponse(200, newYorkSlots()) })
+    const { user } = await openAndChooseFivePm()
+    const long = `${"a".repeat(90)}@example.com`
+    await user.type(screen.getByLabelText("Your email"), long)
+    expect(screen.getByLabelText("Your email")).toHaveValue(long)
   })
 
   it("offers the nearest open times when the time is taken, and books one in a single step", async () => {
@@ -248,7 +290,7 @@ describe("booking a class", () => {
   })
 
   it("says when the parent already has a class coming up", async () => {
-    mockApi({
+    const { requests } = mockApi({
       "GET /api/slots": jsonResponse(200, newYorkSlots()),
       "POST /api/bookings": errorResponse(409, "ALREADY_BOOKED", "Already booked"),
     })
@@ -260,6 +302,187 @@ describe("booking a class", () => {
     expect(title.closest("[role=alert]")).toHaveTextContent(
       "Check your confirmation for the details.",
     )
+    // With no earlier try left unanswered, there is nothing to look for.
+    expect(posts(requests)).toHaveLength(1)
+  })
+
+  it("finds the booking again when a try that seemed to fail had gone through", async () => {
+    const { requests } = mockApi({
+      "GET /api/slots": jsonResponse(200, newYorkSlots()),
+      "POST /api/bookings": [
+        networkFailure(), // booked 5:00 PM, but the answer was lost
+        errorResponse(409, "ALREADY_BOOKED", "Already booked"),
+        jsonResponse(200, booking()),
+      ],
+    })
+    const { user, router } = await openAndChooseFivePm()
+    await fillDetails(user)
+    await user.click(bookButton())
+    await screen.findByText(/We couldn't reach the server/)
+
+    // Instead of pressing Book again, the parent tries another time.
+    await chooseTime(user, "6:00 PM")
+    await user.click(bookButton())
+
+    await expectConfirmation()
+    expect(router.state.location.pathname).toBe("/bookings/bk_9f3KqT7xLm2VbN4c")
+    expect(screen.getByText("Your first try at booking had gone through.")).toBeInTheDocument()
+    const [fivePm, sixPm, fivePmAgain] = posts(requests)
+    expect(sixPm.body).toMatchObject({ start_utc: SIX_PM })
+    expect(keyOf(sixPm)).not.toBe(keyOf(fivePm))
+    expect(fivePmAgain.body).toEqual(fivePm.body)
+    expect(keyOf(fivePmAgain)).toBe(keyOf(fivePm))
+  })
+
+  it("finds the booking again after the page is reloaded", async () => {
+    const lost = mockApi({
+      "GET /api/slots": jsonResponse(200, newYorkSlots()),
+      "POST /api/bookings": networkFailure(),
+    })
+    const first = await openAndChooseFivePm()
+    await fillDetails(first.user)
+    await first.user.click(bookButton())
+    await screen.findByText(/We couldn't reach the server/)
+    const lostKey = keyOf(posts(lost.requests)[0])
+
+    // A reload: a new page with an empty form, in the same tab.
+    cleanup()
+    const { requests } = mockApi({
+      "GET /api/slots": jsonResponse(200, newYorkSlots()),
+      "POST /api/bookings": [
+        errorResponse(409, "ALREADY_BOOKED", "Already booked"),
+        jsonResponse(200, booking()),
+      ],
+    })
+    const { user } = await openAndChooseFivePm()
+    await fillDetails(user)
+    await user.click(bookButton())
+
+    await expectConfirmation()
+    expect(screen.getByText("Your first try at booking had gone through.")).toBeInTheDocument()
+    const [fresh, replay] = posts(requests)
+    expect(keyOf(fresh)).not.toBe(lostKey)
+    expect(keyOf(replay)).toBe(lostKey)
+    expect(replay.body).toMatchObject({ start_utc: FIVE_PM })
+  })
+
+  it("finds the booking again when two tries in a row got no answer", async () => {
+    const { requests } = mockApi({
+      "GET /api/slots": jsonResponse(200, newYorkSlots()),
+      "POST /api/bookings": [
+        networkFailure(), // booked 5:00 PM, but the answer was lost
+        networkFailure(), // 6:00 PM never reached the server
+        errorResponse(409, "ALREADY_BOOKED", "Already booked"),
+        jsonResponse(200, booking()),
+      ],
+    })
+    const { user } = await openAndChooseFivePm()
+    await fillDetails(user)
+    await user.click(bookButton())
+    await screen.findByText(/We couldn't reach the server/)
+    await chooseTime(user, "6:00 PM")
+    await user.click(bookButton())
+    await waitFor(() => expect(posts(requests)).toHaveLength(2))
+    await screen.findByText(/We couldn't reach the server/)
+
+    await user.click(bookButton())
+
+    await expectConfirmation()
+    const [fivePm, , sixPmAgain, fivePmAgain] = posts(requests)
+    expect(sixPmAgain.body).toMatchObject({ start_utc: SIX_PM })
+    expect(fivePmAgain.body).toMatchObject({ start_utc: FIVE_PM })
+    expect(keyOf(fivePmAgain)).toBe(keyOf(fivePm))
+  })
+
+  it("finds the booking again when the first try was answered by something other than the server", async () => {
+    const { requests } = mockApi({
+      "GET /api/slots": jsonResponse(200, newYorkSlots()),
+      "POST /api/bookings": [
+        new Response("Bad Gateway", { status: 502 }), // a proxy gave up; the server had booked
+        errorResponse(409, "ALREADY_BOOKED", "Already booked"),
+        jsonResponse(200, booking()),
+      ],
+    })
+    const { user } = await openAndChooseFivePm()
+    await fillDetails(user)
+    await user.click(bookButton())
+    await screen.findByText("Something went wrong on our side.")
+
+    await chooseTime(user, "6:00 PM")
+    await user.click(bookButton())
+
+    await expectConfirmation()
+    const [fivePm, , fivePmAgain] = posts(requests)
+    expect(keyOf(fivePmAgain)).toBe(keyOf(fivePm))
+  })
+
+  it("finds the booking again when the page was reloaded before any answer came", async () => {
+    const waiting = mockApi({
+      "GET /api/slots": jsonResponse(200, newYorkSlots()),
+      "POST /api/bookings": () => new Promise<Response>(() => {}), // never answered
+    })
+    const first = await openAndChooseFivePm()
+    await fillDetails(first.user)
+    await first.user.click(bookButton())
+    await waitFor(() => expect(posts(waiting.requests)).toHaveLength(1))
+    const hungKey = keyOf(posts(waiting.requests)[0])
+
+    cleanup() // the reload
+    const { requests } = mockApi({
+      "GET /api/slots": jsonResponse(200, newYorkSlots()),
+      "POST /api/bookings": [
+        errorResponse(409, "ALREADY_BOOKED", "Already booked"),
+        jsonResponse(200, booking()),
+      ],
+    })
+    const { user } = await openAndChooseFivePm()
+    await fillDetails(user)
+    await user.click(bookButton())
+
+    await expectConfirmation()
+    expect(keyOf(posts(requests)[1])).toBe(hungKey)
+  })
+
+  it("says already booked when the earlier try had not gone through either", async () => {
+    const { requests } = mockApi({
+      "GET /api/slots": jsonResponse(200, newYorkSlots()),
+      "POST /api/bookings": [networkFailure(), errorResponse(409, "ALREADY_BOOKED", "Already booked")],
+    })
+    const { user } = await openAndChooseFivePm()
+    await fillDetails(user)
+    await user.click(bookButton())
+    await screen.findByText(/We couldn't reach the server/)
+
+    await chooseTime(user, "6:00 PM")
+    await user.click(bookButton())
+
+    expect(await screen.findByText("You already have a trial class coming up.")).toBeInTheDocument()
+    expect(posts(requests)).toHaveLength(3)
+
+    // That settled what became of the first try, so it is not asked about again.
+    await user.click(bookButton())
+    await waitFor(() => expect(posts(requests)).toHaveLength(4))
+    expect(await screen.findByText("You already have a trial class coming up.")).toBeInTheDocument()
+    expect(posts(requests)).toHaveLength(4)
+  })
+
+  it("does not repeat a try that has just been refused", async () => {
+    const { requests } = mockApi({
+      "GET /api/slots": jsonResponse(200, newYorkSlots()),
+      "POST /api/bookings": [networkFailure(), errorResponse(409, "ALREADY_BOOKED", "Already booked")],
+    })
+    const { user } = await openAndChooseFivePm()
+    await fillDetails(user)
+    await user.click(bookButton())
+    await screen.findByText(/We couldn't reach the server/)
+
+    // The same time again, so the same key: the refusal is the answer to the first try.
+    await user.click(bookButton())
+
+    expect(await screen.findByText("You already have a trial class coming up.")).toBeInTheDocument()
+    const [first, second] = posts(requests)
+    expect(keyOf(second)).toBe(keyOf(first))
+    expect(posts(requests)).toHaveLength(2)
   })
 
   it("reloads the times when the chosen one can no longer be booked", async () => {

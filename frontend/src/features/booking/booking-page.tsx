@@ -15,7 +15,6 @@ import {
   defaultDate,
   findSlot,
   hasOpenSlots,
-  inTimeOrder,
   listTimes,
   nearestOpenSlots,
   slotCellId,
@@ -161,7 +160,7 @@ function FullyBookedNotice() {
 }
 
 function fullSlotMessage(slot: Slot, days: SlotDay[]): string {
-  const nearest = inTimeOrder(nearestOpenSlots(days, slot.start_utc))
+  const nearest = nearestOpenSlots(days, slot.start_utc)
   const opening = `${formatClock(slot.start_local)} is fully booked.`
   return nearest.length > 0
     ? `${opening} The nearest open times are ${listTimes(nearest, slot)}.`

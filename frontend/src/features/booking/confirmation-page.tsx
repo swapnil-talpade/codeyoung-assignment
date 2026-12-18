@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query"
 import { CheckIcon } from "lucide-react"
-import { Link, useParams } from "react-router"
+import { Link, useLocation, useParams } from "react-router"
 
 import { ApiError } from "@/api/errors"
 import type { Booking, BookingStatus } from "@/api/types"
 import { LoadError } from "@/components/load-error"
 import { Page } from "@/components/page"
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
@@ -15,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { TextLink } from "@/components/ui/text-link"
 import { CopyLinkButton } from "@/features/booking/copy-link-button"
 import { bookingQuery } from "@/features/booking/queries"
+import { wasFoundAgain } from "@/features/booking/use-book-class"
 import { describeZone, formatClock, formatLongDate, formatTimeRange, readingsOf } from "@/lib/time"
 import { placeName } from "@/lib/zones"
 
@@ -28,6 +30,7 @@ const STATUS: Record<BookingStatus, { label: string; heading: (child: string) =>
 export function ConfirmationPage() {
   const { bookingId = "" } = useParams()
   const query = useQuery(bookingQuery(bookingId))
+  const foundAgain = wasFoundAgain(useLocation().state)
   const booking = query.data
 
   // A failed background refresh keeps the booking already shown.
@@ -44,6 +47,7 @@ export function ConfirmationPage() {
           </Badge>
         }
       >
+        {foundAgain ? <FoundAgainNotice /> : null}
         <Confirmation booking={booking} />
       </Page>
     )
@@ -86,6 +90,21 @@ export function ConfirmationPage() {
         retrying={query.isFetching}
       />
     </Page>
+  )
+}
+
+/** For a parent who asked for a class and was brought to one an earlier try had booked. */
+function FoundAgainNotice() {
+  return (
+    <Alert>
+      <AlertTitle>Your first try at booking had gone through.</AlertTitle>
+      <AlertDescription>
+        <p>
+          This is the class it booked. We didn't book another, because an email address can
+          have one upcoming trial class at a time.
+        </p>
+      </AlertDescription>
+    </Alert>
   )
 }
 

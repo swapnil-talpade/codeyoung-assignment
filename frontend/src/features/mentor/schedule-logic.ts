@@ -1,5 +1,5 @@
 import type { MentorDay, MentorSchedule } from "@/api/types"
-import { distinctReadings, type ZoneReading } from "@/lib/time"
+import { distinctReadings, startReading, type ZoneReading } from "@/lib/time"
 
 /** "2 of 2, full", "1 of 2", or "No classes": the day's count against the daily cap. */
 export function seatCount(day: MentorDay, cap: number): string {
@@ -18,11 +18,6 @@ export function hasClasses(schedule: MentorSchedule): boolean {
 /** The mentor's zone as their classes read it. Empty when there are no classes to read. */
 export function mentorReadings(schedule: MentorSchedule): ZoneReading[] {
   return distinctReadings(
-    schedule.days.flatMap((day) =>
-      day.bookings.map((booking) => ({
-        abbr: booking.mentor_time.tz_abbr,
-        offset: booking.mentor_time.utc_offset,
-      })),
-    ),
+    schedule.days.flatMap((day) => day.bookings.map((booking) => startReading(booking.mentor_time))),
   )
 }

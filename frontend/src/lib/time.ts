@@ -101,7 +101,7 @@ export function localDateOf(local: string): string {
 }
 
 /** The offset written at the end of a local time: "-04:00". */
-export function offsetOf(local: string): string {
+function offsetOf(local: string): string {
   const match = TRAILING_OFFSET.exec(local)
   if (!match) throw new Error(`Expected a time with an offset, got "${local}"`)
   return match[0] === "Z" ? "+00:00" : match[0]
@@ -147,9 +147,14 @@ export function formatTimeRange(times: LocalTimes, { withZone = false } = {}): s
   return withZone ? `${from} to ${to} ${zoneMark(start)}` : `${from} to ${to}`
 }
 
+/** The zone as a clock shows it when the class starts. */
+export function startReading(times: LocalTimes): ZoneReading {
+  return { abbr: times.tz_abbr, offset: times.utc_offset }
+}
+
 /** The zone at the start, and at the end too when a clock change falls between them. */
 export function readingsOf(times: LocalTimes): ZoneReading[] {
-  const start = { abbr: times.tz_abbr, offset: offsetOf(times.start_local) }
+  const start = startReading(times)
   const end = { abbr: times.end_tz_abbr, offset: offsetOf(times.end_local) }
   return zoneMark(start) === zoneMark(end) ? [start] : [start, end]
 }

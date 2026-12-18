@@ -90,7 +90,10 @@ def test_schedule_groups_by_india_date_with_counts(solo_client: TestClient) -> N
         2,
         True,
     )
-    assert [b["id"] for b in wednesday["bookings"]] == [booked[0]["id"], booked[1]["id"]]
+    assert [b["class_link"] for b in wednesday["bookings"]] == [
+        booked[0]["class_link"],
+        booked[1]["class_link"],
+    ]
     assert (thursday["date"], thursday["booked_count"], thursday["is_full"]) == (
         "2027-03-18",
         1,
@@ -100,7 +103,6 @@ def test_schedule_groups_by_india_date_with_counts(solo_client: TestClient) -> N
 
     first = wednesday["bookings"][0]
     assert first == {
-        "id": booked[0]["id"],
         "status": "CONFIRMED",
         "start_utc": "2027-03-16T19:00:00Z",
         "end_utc": "2027-03-16T20:00:00Z",
@@ -128,9 +130,12 @@ def test_schedule_groups_by_india_date_with_counts(solo_client: TestClient) -> N
 
 
 def test_schedule_never_shows_a_parents_email(solo_client: TestClient) -> None:
-    _book_dashboard_example(solo_client)
+    booked = _book_dashboard_example(solo_client)
     response = solo_client.get("/api/mentors/4/bookings", params={"from": "2027-03-17"})
     assert "@" not in response.text
+    # Nor the booking ids, each of which opens a confirmation page that shows the email.
+    for booking in booked:
+        assert booking["id"].removeprefix("bk_") not in response.text
 
 
 def test_third_class_on_an_india_date_is_refused(solo_client: TestClient) -> None:
@@ -166,7 +171,7 @@ def test_cancelled_classes_are_left_out_and_free_their_seat(
             .values(status=BookingStatus.CANCELLED, cancelled_at=utc(2027, 3, 11))
         )
     wednesday = _schedule(solo_client, **{"from": "2027-03-17", "to": "2027-03-17"})["days"][0]
-    assert [b["id"] for b in wednesday["bookings"]] == [booked[1]["id"]]
+    assert [b["class_link"] for b in wednesday["bookings"]] == [booked[1]["class_link"]]
     assert (wednesday["booked_count"], wednesday["is_full"]) == (1, False)
 
     # The same slot can be booked again, and takes the freed seat.
@@ -179,16 +184,30 @@ def test_cancelled_classes_are_left_out_and_free_their_seat(
     assert seat == 1
 
 
-def test_schedule_defaults_to_a_fortnight_from_today_in_india(
+def test_schedule_defaults_to_every_date_a_class_can_be_booked_on(
     solo_client: TestClient, clock: FixedClock
 ) -> None:
     clock.set(utc(2027, 3, 16, 21))  # Tuesday in New York, already Wednesday in India
     body = _schedule(solo_client)
-    assert (body["from"], body["to"]) == ("2027-03-17", "2027-03-30")
+    # Fourteen days of 24 hours from now is 2:30 AM on 31 March in India.
+    assert (body["from"], body["to"]) == ("2027-03-17", "2027-03-31")
 
 
-def test_unknown_mentor(client: TestClient) -> None:
-    response = client.get("/api/mentors/999/bookings")
+def test_the_last_class_that_can_be_booked_is_on_the_default_schedule(
+    solo_client: TestClient, clock: FixedClock
+) -> None:
+    clock.set(utc(2027, 3, 15, 19, 30))
+    # The last slot inside the horizon: 12:30 AM on 30 March in India, her fifteenth date.
+    booked = post_booking(solo_client, booking_body("2027-03-29T19:00:00Z"))
+    assert booked.status_code == 201, booked.text
+    last_day = _schedule(solo_client)["days"][-1]
+    assert (last_day["date"], last_day["booked_count"]) == ("2027-03-30", 1)
+
+
+# The last two are ids no database row can have: SQLite stores nothing above 2**63 - 1.
+@pytest.mark.parametrize("mentor_id", [999, 0, -4, 2**63, 10**30])
+def test_unknown_mentor(client: TestClient, mentor_id: int) -> None:
+    response = client.get(f"/api/mentors/{mentor_id}/bookings")
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "MENTOR_NOT_FOUND"
 
@@ -199,6 +218,10 @@ def test_unknown_mentor(client: TestClient) -> None:
         {"from": "2027-03-01", "to": "2027-04-01"},  # 32 days
         {"from": "2027-03-10", "to": "2027-03-09"},
         {"from": "tomorrow"},
+        # Dates so near the edge of the calendar that adding a day would overflow.
+        {"from": "9999-12-25"},
+        {"from": "0001-01-01"},
+        {"from": "2027-03-10", "to": "9999-12-31"},
     ],
 )
 def test_invalid_schedule_range(client: TestClient, params: dict[str, str]) -> None:

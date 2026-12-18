@@ -1,5 +1,6 @@
 import { Card } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { TimeSlotGrid } from "@/components/ui/time-slot"
 
 const DAY_COUNT = 7
 const ROW_LENGTHS = [3, 5, 4]
@@ -25,11 +26,13 @@ export function TimetableSkeleton() {
             className="grid gap-2 border-t border-border pt-4 sm:grid-cols-[8rem_1fr] sm:gap-x-4"
           >
             <Skeleton className="h-4 w-20 sm:mt-3.5" />
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2">
+            <TimeSlotGrid aria-hidden>
               {Array.from({ length }, (_, index) => (
-                <Skeleton key={index} className="h-12" />
+                <li key={index}>
+                  <Skeleton className="h-12" />
+                </li>
               ))}
-            </div>
+            </TimeSlotGrid>
           </div>
         ))}
       </div>

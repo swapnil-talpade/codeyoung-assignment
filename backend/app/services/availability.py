@@ -15,6 +15,7 @@ from app.domain.slots import (
     SlotStatus,
     SlotView,
     WeeklyHours,
+    bookable_dates,
     bookable_range,
     nearest_available,
     render_slot,
@@ -39,15 +40,14 @@ class AvailabilityService:
         """Slots on a range of the parent's local dates, grouped by those dates.
 
         Every date in the range is returned, with an empty list when nothing is offered.
+        By default that is every date a class can be booked on, so that no slot the
+        booking endpoint would accept is left off the list.
         """
         zone = load_zone(timezone)
         now = self._clock.now()
+        day_count = bookable_dates(now, self._settings.horizon, zone)
         dates = resolve_date_range(
-            first,
-            last,
-            today=local_date(now, zone),
-            default_days=self._settings.horizon_days,
-            max_days=self._settings.horizon_days,
+            first, last, today=local_date(now, zone), default_days=day_count, max_days=day_count
         )
         range_start, _ = local_day_bounds(dates[0], zone)
         _, range_end = local_day_bounds(dates[-1], zone)

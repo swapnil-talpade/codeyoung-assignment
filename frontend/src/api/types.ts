@@ -69,9 +69,11 @@ export interface MentorsResponse {
   mentors: Mentor[]
 }
 
-/** A class as its mentor sees it. The parent's email is deliberately not included. */
+/**
+ * A class as its mentor sees it. The mentor pages have no login, so this deliberately
+ * leaves out the parent's email and the booking id that opens their confirmation page.
+ */
 export interface MentorClass {
-  id: string
   status: BookingStatus
   start_utc: string
   end_utc: string

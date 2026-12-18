@@ -1,10 +1,9 @@
-from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Query
 
 from app.api.deps import MentorScheduleDep
-from app.schemas import ErrorOut, MentorScheduleOut, MentorsOut
+from app.schemas import CalendarDate, ErrorOut, MentorScheduleOut, MentorsOut
 
 router = APIRouter(tags=["mentors"])
 
@@ -27,12 +26,15 @@ def mentor_schedule(
     mentor_id: int,
     service: MentorScheduleDep,
     from_: Annotated[
-        date | None,
+        CalendarDate | None,
         Query(alias="from", description="First date on the mentor's calendar; defaults to today"),
     ] = None,
     to: Annotated[
-        date | None,
-        Query(description="Last date, inclusive; defaults to 13 days after from; at most 31 days"),
+        CalendarDate | None,
+        Query(
+            description="Last date, inclusive; defaults to 14 days after from, which from today "
+            "is the last date a class can be booked on; at most 31 days"
+        ),
     ] = None,
 ) -> MentorScheduleOut:
     return service.schedule(mentor_id, from_, to)

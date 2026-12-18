@@ -37,23 +37,19 @@ export class NetworkError extends Error {
   override readonly name = "NetworkError"
 }
 
-export interface FieldProblem {
-  /** A path into the request, such as "parent.email". */
-  field: string
-  message: string
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-/** The fields a VALIDATION_ERROR names, each with the server's message. */
-export function fieldProblems(error: ApiError): FieldProblem[] {
+/**
+ * The paths into the request that a VALIDATION_ERROR refused, such as "parent.email".
+ * The message the server sends with each is written for developers and is not read.
+ */
+export function refusedFields(error: ApiError): string[] {
   const fields = error.details.fields
   if (!Array.isArray(fields)) return []
-  return fields.filter(
-    (item): item is FieldProblem =>
-      isRecord(item) && typeof item.field === "string" && typeof item.message === "string",
+  return fields.flatMap((item) =>
+    isRecord(item) && typeof item.field === "string" ? [item.field] : [],
   )
 }
 
@@ -68,7 +64,7 @@ export function isZoneRejection(error: unknown): boolean {
   return (
     error instanceof ApiError &&
     error.code === "VALIDATION_ERROR" &&
-    fieldProblems(error).some((problem) => problem.field === "tz")
+    refusedFields(error).includes("tz")
   )
 }
 

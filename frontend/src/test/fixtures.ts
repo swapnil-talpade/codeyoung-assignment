@@ -146,7 +146,7 @@ export function booking(overrides: Partial<Booking> = {}): Booking {
     status: "CONFIRMED",
     start_utc: "2027-03-16T21:00:00Z",
     end_utc: "2027-03-16T22:00:00Z",
-    class_link: "https://meet.codeyoung.example/trial/bk_9f3KqT7xLm2VbN4c",
+    class_link: "https://meet.codeyoung.example/trial/Qm7TzR4kWc9LpX2a",
     parent: { name: "Dana Whitfield", email: "dana@example.com" },
     child: { name: "Leo", grade: 5 },
     mentor: { name: "Ananya Iyer", bio: "Teaches Scratch and Python to ages 8 to 14." },
@@ -158,7 +158,8 @@ export function booking(overrides: Partial<Booking> = {}): Booking {
 }
 
 interface ClassSpec {
-  id: string
+  /** The token at the end of the class link. */
+  room: string
   mentorStart: string
   parentStart: string
   parentZone: string
@@ -170,7 +171,6 @@ interface ClassSpec {
 
 function mentorClass(spec: ClassSpec): MentorClass {
   return {
-    id: spec.id,
     status: spec.status ?? "CONFIRMED",
     start_utc: utcOf(spec.mentorStart),
     end_utc: utcOf(spec.mentorStart, HOUR),
@@ -178,7 +178,7 @@ function mentorClass(spec: ClassSpec): MentorClass {
     parent_time: zoned(spec.parentZone, spec.parentStart, spec.parentAbbr),
     parent: { name: spec.parentName },
     child: spec.child,
-    class_link: `https://meet.codeyoung.example/trial/${spec.id}`,
+    class_link: `https://meet.codeyoung.example/trial/${spec.room}`,
   }
 }
 
@@ -200,7 +200,7 @@ export function ananyaSchedule(): MentorSchedule {
     days: [
       mentorDay("2027-03-16", [
         mentorClass({
-          id: "bk_Done0000000000a",
+          room: "Hd2Kq8ZsLp40VxTe",
           status: "COMPLETED",
           mentorStart: "2027-03-16T01:30:00+05:30",
           parentStart: "2027-03-15T16:00:00-04:00",
@@ -212,7 +212,7 @@ export function ananyaSchedule(): MentorSchedule {
       ]),
       mentorDay("2027-03-17", [
         mentorClass({
-          id: "bk_Xw41pRz8QeLd0aTn",
+          room: "Rm7cJ1yQwE5nUb3G",
           mentorStart: "2027-03-17T00:30:00+05:30",
           parentStart: "2027-03-16T19:00:00+00:00",
           parentZone: "Europe/London",
@@ -221,7 +221,7 @@ export function ananyaSchedule(): MentorSchedule {
           child: { name: "Freya", grade: 4 },
         }),
         mentorClass({
-          id: "bk_9f3KqT7xLm2VbN4c",
+          room: "Qm7TzR4kWc9LpX2a",
           mentorStart: "2027-03-17T02:30:00+05:30",
           parentStart: "2027-03-16T17:00:00-04:00",
           parentZone: "America/New_York",
@@ -232,7 +232,7 @@ export function ananyaSchedule(): MentorSchedule {
       ]),
       mentorDay("2027-03-18", [
         mentorClass({
-          id: "bk_Nora00000000000",
+          room: "Tn6Wg0PaYk2MsD9f",
           mentorStart: "2027-03-18T01:30:00+05:30",
           parentStart: "2027-03-17T16:00:00-04:00",
           parentZone: "America/New_York",

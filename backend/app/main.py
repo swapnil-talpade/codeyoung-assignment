@@ -56,13 +56,15 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.services = build_services(settings, clock, db)
+    register_error_handlers(app)
+    # Added last, which makes it the outermost layer: every response passes through it,
+    # error responses included.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type", "Idempotency-Key"],
     )
-    register_error_handlers(app)
     for module in (slots, bookings, mentors, health):
         app.include_router(module.router, prefix="/api")
     return app

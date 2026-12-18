@@ -1,10 +1,9 @@
-from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Query
 
 from app.api.deps import AvailabilityDep
-from app.schemas import ErrorOut, SlotsOut, TimeZoneName
+from app.schemas import CalendarDate, ErrorOut, SlotsOut, TimeZoneName
 
 router = APIRouter(tags=["slots"])
 
@@ -19,11 +18,15 @@ def list_slots(
     service: AvailabilityDep,
     tz: Annotated[TimeZoneName, Query(description="The parent's IANA time zone")],
     from_: Annotated[
-        date | None, Query(alias="from", description="First local date; defaults to today in tz")
+        CalendarDate | None,
+        Query(alias="from", description="First local date; defaults to today in tz"),
     ] = None,
     to: Annotated[
-        date | None,
-        Query(description="Last local date, inclusive; defaults to 13 days after from"),
+        CalendarDate | None,
+        Query(
+            description="Last local date, inclusive; defaults to 14 days after from, which from "
+            "today is the last date a class can be booked on"
+        ),
     ] = None,
 ) -> SlotsOut:
     """Days are the parent's local dates. A slot is ``available`` when at least one mentor

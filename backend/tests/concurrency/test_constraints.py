@@ -22,20 +22,18 @@ WEDNESDAY_17 = date(2027, 3, 17)
 @pytest.fixture
 def parent_id(seeded_database: Database) -> int:
     with seeded_database.write_session.begin() as session:
-        parent = Parent(
-            email="dana@example.com", name="Dana", timezone="America/New_York", created_at=NOW
-        )
+        parent = Parent(email="dana@example.com", created_at=NOW)
         session.add(parent)
         session.flush()
         return parent.id
 
 
 def _booking(parent_id: int, **overrides: Any) -> Booking:
-    public_id = "bk_" + new_key()[:16]
     fields: dict[str, Any] = {
-        "public_id": public_id,
+        "public_id": "bk_" + new_key()[:16],
         "parent_id": parent_id,
         "mentor_id": 4,
+        "parent_name": "Dana",
         "child_name": "Leo",
         "child_grade": 5,
         "start_utc": utc(2027, 3, 16, 21),
@@ -45,7 +43,7 @@ def _booking(parent_id: int, **overrides: Any) -> Booking:
         "mentor_local_date": WEDNESDAY_17,
         "capacity_seq": 1,
         "status": BookingStatus.CONFIRMED,
-        "class_link": f"https://meet.codeyoung.example/trial/{public_id}",
+        "class_link": f"https://meet.codeyoung.example/trial/{new_key()[:16]}",
         "idempotency_key": new_key(),
         "created_at": NOW,
     }

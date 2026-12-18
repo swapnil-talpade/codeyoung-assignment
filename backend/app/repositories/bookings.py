@@ -66,7 +66,6 @@ def confirmed_for_mentor_on_capacity_dates(
             Booking.status == BookingStatus.CONFIRMED,
             Booking.mentor_local_date.between(first, last),
         )
-        .options(joinedload(Booking.parent))
         .order_by(Booking.start_utc)
     )
     return list(session.scalars(query))

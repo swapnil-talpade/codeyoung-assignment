@@ -4,6 +4,7 @@
 the parent and is safe to show; ``code`` is what the client branches on.
 """
 
+import logging
 from collections.abc import Sequence
 from http import HTTPStatus
 from typing import Any
@@ -12,6 +13,8 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.base import RequestResponseEndpoint
+from starlette.responses import Response
 
 from app.domain.errors import (
     AlreadyBooked,
@@ -26,6 +29,8 @@ from app.domain.errors import (
 )
 from app.domain.timeutils import format_utc
 from app.schemas import ErrorBody, ErrorOut, SlotOut
+
+logger = logging.getLogger(__name__)
 
 VALIDATION_MESSAGE = "Some details need checking. Please correct the highlighted fields."
 INTERNAL_MESSAGE = "Something went wrong on our side. Please try again."
@@ -62,7 +67,7 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(DomainError, _domain_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
-    app.add_exception_handler(Exception, _internal_error)
+    app.middleware("http")(_unexpected_error)
 
 
 def _error_response(
@@ -120,6 +125,15 @@ async def _http_error(_request: Request, exc: StarletteHTTPException) -> JSONRes
     return response
 
 
-async def _internal_error(_request: Request, _exc: Exception) -> JSONResponse:
-    # Starlette re-raises the exception after this response is sent, so the server logs it.
-    return _error_response(500, "INTERNAL_ERROR", INTERNAL_MESSAGE)
+async def _unexpected_error(request: Request, call_next: RequestResponseEndpoint) -> Response:
+    """Answers an error nothing else handled with the envelope, and logs it.
+
+    A middleware, not a handler for ``Exception``: Starlette runs that handler outside
+    every middleware, so its response would skip CORS and a page on another origin would
+    see a failed request instead of this answer.
+    """
+    try:
+        return await call_next(request)
+    except Exception:
+        logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+        return _error_response(500, "INTERNAL_ERROR", INTERNAL_MESSAGE)

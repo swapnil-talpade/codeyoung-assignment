@@ -1,6 +1,5 @@
 /** The parent's details: what they type, how it is checked, and how it is sent. */
 
-import type { FieldProblem } from "@/api/errors"
 import type { BookingRequest } from "@/api/types"
 
 export interface Details {
@@ -16,7 +15,9 @@ export type DetailsErrors = Partial<Record<DetailsField, string>>
 export const EMPTY_DETAILS: Details = { parentName: "", email: "", childName: "", grade: "" }
 
 /** Form order, so focus goes to the first problem a sighted parent would see. */
-export const DETAILS_FIELDS: DetailsField[] = ["parentName", "email", "childName", "grade"]
+const DETAILS_FIELDS: DetailsField[] = ["parentName", "email", "childName", "grade"]
+
+const GRADE_RULE = "Enter a grade from 1 to 12, or leave it empty."
 
 /** The server checks addresses properly; this only catches a typing slip before sending. */
 const PLAUSIBLE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -29,7 +30,7 @@ export function validateDetails(details: Details): DetailsErrors {
   else if (!PLAUSIBLE_EMAIL.test(email)) errors.email = "Enter an email address like name@example.com."
   if (!details.childName.trim()) errors.childName = "Enter your child's name."
   const grade = details.grade.trim()
-  if (grade && !isGrade(grade)) errors.grade = "Enter a grade from 1 to 12, or leave it empty."
+  if (grade && !isGrade(grade)) errors.grade = GRADE_RULE
   return errors
 }
 
@@ -54,19 +55,25 @@ const SERVER_PATHS: Record<string, DetailsField> = {
   "child.grade": "grade",
 }
 
-/** Splits the server's problems into those beside a field and those about the request as a whole. */
-export function fromServerProblems(problems: FieldProblem[]): {
-  fields: DetailsErrors
-  general: string[]
-} {
-  const fields: DetailsErrors = {}
-  const general: string[] = []
-  for (const problem of problems) {
-    const field = SERVER_PATHS[problem.field]
-    if (field) fields[field] ??= problem.message
-    else general.push(problem.message)
+/**
+ * What to say beside a field the server refused. The server's own wording is written for
+ * developers, so the form says it in its own words, restating the whole rule.
+ */
+const SERVER_REFUSALS: Record<DetailsField, string> = {
+  parentName: "Check your name. It can be up to 80 characters.",
+  email: "Check your email address. It should look like name@example.com.",
+  childName: "Check your child's name. It can be up to 80 characters.",
+  grade: GRADE_RULE,
+}
+
+/** A message for each form field among the paths the server refused. Empty if none is. */
+export function fromRefusedFields(paths: string[]): DetailsErrors {
+  const errors: DetailsErrors = {}
+  for (const path of paths) {
+    const field = SERVER_PATHS[path]
+    if (field) errors[field] = SERVER_REFUSALS[field]
   }
-  return { fields, general }
+  return errors
 }
 
 export function toBookingRequest(

@@ -4,8 +4,8 @@ import { cn } from "cn"
 import { Tabs as TabsPrimitive } from "radix-ui"
 
 // The timetable's header row: one ruled column per day. On a phone the row scrolls
-// sideways and the cut-off column shows there is more; from the sm breakpoint a
-// fortnight fits as two weeks of seven.
+// sideways and the cut-off column shows there is more; from the sm breakpoint the days
+// wrap in weeks of seven, so each weekday keeps its column.
 
 function DayTabs({
   className,

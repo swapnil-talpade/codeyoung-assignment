@@ -6,6 +6,7 @@ offset stays ``+00:00`` instead of becoming ``Z``.
 """
 
 import datetime as dt
+import unicodedata
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -22,7 +23,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from app.domain.slots import SlotStatus, SlotView
-from app.domain.timeutils import format_utc, is_known_zone
+from app.domain.timeutils import format_utc, is_known_zone, load_zone, render_local
 
 
 def _known_zone(name: str) -> str:
@@ -36,11 +37,33 @@ def _known_zone(name: str) -> str:
 
 
 def _to_utc(value: dt.datetime) -> dt.datetime:
-    return value.astimezone(dt.UTC)
+    try:
+        return value.astimezone(dt.UTC)
+    except OverflowError:
+        # The first or last day a datetime can hold, pushed past the edge by its offset.
+        raise PydanticCustomError("instant_out_of_range", "That date is out of range.") from None
 
 
 def _strip(value: object) -> object:
     return value.strip() if isinstance(value, str) else value
+
+
+# Control characters, and the two Unicode characters that also end a line.
+_NOT_TEXT = frozenset({"Cc", "Zl", "Zp"})
+
+
+def _on_one_line(value: object) -> object:
+    """Turns each run of whitespace, line breaks and control characters into one space.
+
+    Names are written into the messages for the parent and the mentor, and into the
+    server log. With a line break in it, a name could add a line that reads as part of
+    the message, such as a second "Class link:". Cleaned here, a name is one line of
+    text wherever it is used, and no form has to explain a rule about characters.
+    """
+    if not isinstance(value, str):
+        return value  # left for the string check to refuse
+    spaced = "".join(" " if unicodedata.category(char) in _NOT_TEXT else char for char in value)
+    return " ".join(spaced.split())
 
 
 TimeZoneName = Annotated[
@@ -48,9 +71,14 @@ TimeZoneName = Annotated[
 ]
 UtcInstantIn = Annotated[AwareDatetime, AfterValidator(_to_utc)]
 UtcInstantOut = Annotated[dt.datetime, PlainSerializer(format_utc, return_type=str)]
-PersonName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+PersonName = Annotated[
+    str, BeforeValidator(_on_one_line), StringConstraints(min_length=1, max_length=80)
+]
 Email = Annotated[EmailStr, BeforeValidator(_strip), AfterValidator(str.lower)]
 DisplayStatus = Literal["CONFIRMED", "COMPLETED", "CANCELLED"]
+# A date in a query. The bounds are far wider than any real request and well inside what
+# a date can hold, so the date arithmetic behind a range can never overflow.
+CalendarDate = Annotated[dt.date, Field(ge=dt.date(2000, 1, 1), le=dt.date(2100, 12, 31))]
 
 
 # Requests
@@ -101,6 +129,11 @@ class LocalTimesOut(BaseModel):
     tz_abbr: str
     end_tz_abbr: str
     utc_offset: str
+
+    @classmethod
+    def render(cls, start_utc: dt.datetime, end_utc: dt.datetime, timezone: str) -> "LocalTimesOut":
+        """A class as a clock in ``timezone``, a zone name stored with a booking, shows it."""
+        return cls.model_validate(render_local(start_utc, end_utc, load_zone(timezone)))
 
 
 class SlotOut(BaseModel):
@@ -186,7 +219,12 @@ class ParentNameOut(BaseModel):
 
 
 class MentorClassOut(BaseModel):
-    id: str
+    """A class as its mentor sees it.
+
+    The mentor schedule has no login, so this carries nothing that opens the parent's
+    confirmation page: no booking id, and a class link that does not contain it.
+    """
+
     status: DisplayStatus
     start_utc: UtcInstantOut
     end_utc: UtcInstantOut

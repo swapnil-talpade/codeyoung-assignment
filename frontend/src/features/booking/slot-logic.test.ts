@@ -27,10 +27,15 @@ function at(startUtc: string) {
 const fourPm = at("2027-03-16T20:00:00Z")
 
 describe("nearestOpenSlots", () => {
-  it("gives the three open times nearest a full one, earlier first when two are equally near", () => {
+  it("gives the three open times nearest a full one, in the order they happen", () => {
     // 5:00 PM is an hour after; 2:00 PM and 6:00 PM are both two hours away.
     const nearest = nearestOpenSlots(days, fourPm.start_utc)
-    expect(nearest.map((s) => formatClock(s.start_local))).toEqual(["5:00 PM", "2:00 PM", "6:00 PM"])
+    expect(nearest.map((s) => formatClock(s.start_local))).toEqual(["2:00 PM", "5:00 PM", "6:00 PM"])
+  })
+
+  it("keeps the earlier of two equally near times when only one fits", () => {
+    const nearest = nearestOpenSlots(days, fourPm.start_utc, 2)
+    expect(nearest.map((s) => formatClock(s.start_local))).toEqual(["2:00 PM", "5:00 PM"])
   })
 
   it("skips full times and the time itself", () => {
@@ -44,11 +49,14 @@ describe("nearestOpenSlots", () => {
     const { days: london } = londonAutumnSlots()
     const full = london[0].slots[3] // 2:00 AM GMT
     const nearest = nearestOpenSlots(london, full.start_utc, 3)
+    // The first 1:00 AM of the night comes before the second.
     expect(nearest.map((s) => `${formatClock(s.start_local)} ${s.tz_abbr}`)).toEqual([
-      "1:00 AM GMT",
-      "1:00 AM BST",
       "12:00 AM BST",
+      "1:00 AM BST",
+      "1:00 AM GMT",
     ])
+    // With room for one only, it is the second 1:00 AM, an hour before the full time.
+    expect(nearestOpenSlots(london, full.start_utc, 1).map((s) => s.tz_abbr)).toEqual(["GMT"])
   })
 
   it("returns nothing when nothing is open", () => {
@@ -58,21 +66,11 @@ describe("nearestOpenSlots", () => {
 })
 
 describe("inTimeOrder", () => {
-  it("lists the nearest times in the order they happen, without changing the list it was given", () => {
-    const nearest = nearestOpenSlots(days, fourPm.start_utc)
-    const ordered = inTimeOrder(nearest)
+  it("lists the server's alternatives in the order they happen, without changing the list it was given", () => {
+    const nearestFirst = [at("2027-03-16T21:00:00Z"), at("2027-03-16T18:00:00Z"), at("2027-03-16T22:00:00Z")]
+    const ordered = inTimeOrder(nearestFirst)
     expect(ordered.map((s) => formatClock(s.start_local))).toEqual(["2:00 PM", "5:00 PM", "6:00 PM"])
-    expect(nearest.map((s) => formatClock(s.start_local))).toEqual(["5:00 PM", "2:00 PM", "6:00 PM"])
-  })
-
-  it("orders by the instant, so the first 1:00 AM of a clock-change night comes before the second", () => {
-    const { days: london } = londonAutumnSlots()
-    const ordered = inTimeOrder(nearestOpenSlots(london, london[0].slots[3].start_utc, 3))
-    expect(ordered.map((s) => `${formatClock(s.start_local)} ${s.tz_abbr}`)).toEqual([
-      "12:00 AM BST",
-      "1:00 AM BST",
-      "1:00 AM GMT",
-    ])
+    expect(nearestFirst.map((s) => formatClock(s.start_local))).toEqual(["5:00 PM", "2:00 PM", "6:00 PM"])
   })
 })
 

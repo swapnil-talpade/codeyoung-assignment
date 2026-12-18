@@ -7,6 +7,7 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
+  sessionStorage.clear()
 })
 
 // jsdom lacks these. Radix measures popovers with ResizeObserver, cmdk scrolls the

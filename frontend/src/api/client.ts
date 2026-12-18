@@ -10,6 +10,12 @@ import type {
 /** Relative, so the Vite dev server can forward it to the backend. */
 const BASE_PATH = "/api"
 
+/**
+ * How long a request may take before it is given up on. The server answers in well under
+ * a second, so one that takes this long has hung, and the page should say so, not wait.
+ */
+const REQUEST_TIMEOUT_MS = 15_000
+
 interface RequestOptions {
   method?: "GET" | "POST"
   headers?: Record<string, string>
@@ -26,14 +32,18 @@ async function readJson(response: Response): Promise<unknown> {
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { signal: cancelled, ...init } = options
+  const timeLimit = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   let response: Response
   try {
     response = await fetch(`${BASE_PATH}${path}`, {
-      ...options,
-      headers: { Accept: "application/json", ...options.headers },
+      ...init,
+      headers: { Accept: "application/json", ...init.headers },
+      signal: cancelled ? AbortSignal.any([cancelled, timeLimit]) : timeLimit,
     })
   } catch (cause) {
-    // A cancelled query is not a failure, so its abort passes through unchanged.
+    // A cancelled query is not a failure, so its abort passes through unchanged. Running
+    // out of time is a TimeoutError, and is reported like any other lost request.
     if (cause instanceof DOMException && cause.name === "AbortError") throw cause
     throw new NetworkError("The request did not reach the server.", { cause })
   }
@@ -48,7 +58,8 @@ export function getSlots(timezone: string, signal?: AbortSignal): Promise<SlotsR
 
 /**
  * Sends the same idempotency key on every attempt at one slot, so a retry after a lost
- * response returns the original booking (200) instead of booking twice.
+ * response, or after the time limit, returns the original booking (200) instead of
+ * booking twice.
  */
 export function createBooking(booking: BookingRequest, idempotencyKey: string): Promise<Booking> {
   return request("/bookings", {

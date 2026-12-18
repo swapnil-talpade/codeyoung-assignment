@@ -59,12 +59,15 @@ class AvailabilityRule(Base):
 
 
 class Parent(Base):
+    """An email address, which is all that identifies a parent without a login.
+
+    The name and time zone they give are kept on each booking, not here.
+    """
+
     __tablename__ = "parents"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     email: Mapped[str] = mapped_column(String(254), unique=True)  # trimmed and lower-cased
-    name: Mapped[str] = mapped_column(String(80))
-    timezone: Mapped[str] = mapped_column(String(64))  # the zone of their latest booking
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
 
 
@@ -100,6 +103,9 @@ class Booking(Base):
     public_id: Mapped[str] = mapped_column(String(32), unique=True)  # the only id in URLs
     parent_id: Mapped[int] = mapped_column(ForeignKey("parents.id"))
     mentor_id: Mapped[int] = mapped_column(ForeignKey("mentors.id"))
+    # The name the parent gave for this booking. Emails are not verified, so a later
+    # booking under the same email must not be able to change what this one says.
+    parent_name: Mapped[str] = mapped_column(String(80))
     child_name: Mapped[str] = mapped_column(String(80))
     child_grade: Mapped[int | None]
     start_utc: Mapped[datetime] = mapped_column(UTCDateTime)

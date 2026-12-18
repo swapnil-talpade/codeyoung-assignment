@@ -245,7 +245,7 @@
         <tr><td>Local times shown to each user</td><td>Every booking is rendered twice by the server: in the parent's zone and in the mentor's zone</td><td class="nowrap"><a href="#timezones">12</a></td></tr>
         <tr><td>Correct DST, no fixed offsets for US/UK</td><td>IANA zone names and the tz database; every 2027 transition case worked through and tested</td><td class="nowrap"><a href="#dst">13</a></td></tr>
         <tr><td>Assign an available mentor</td><td>Three-condition eligibility filter, then the least-loaded mentor</td><td class="nowrap"><a href="#assignment">9</a></td></tr>
-        <tr><td>Dummy class link</td><td>Built from the booking's random public id</td><td class="nowrap"><a href="#api">14</a></td></tr>
+        <tr><td>Dummy class link</td><td>Ends in a random token of its own, so the link does not give away the booking's id</td><td class="nowrap"><a href="#api">14</a></td></tr>
         <tr><td>Maximum 2 classes per mentor per day</td><td>Counted per mentor-local day; enforced by a unique index on a "seat" column</td><td class="nowrap"><a href="#data-model">6</a>, <a href="#assignment">9</a></td></tr>
         <tr><td>Friendly "no availability" with alternatives</td><td>Full slots are shown and explained; the nearest open times are offered; the 409 response carries alternatives</td><td class="nowrap"><a href="#slots">8</a>, <a href="#ux">15</a></td></tr>
         <tr><td>Two parents booking the same slot together</td><td>One write transaction at a time, a re-check inside it, and unique indexes as the backstop</td><td class="nowrap"><a href="#concurrency">10</a></td></tr>
@@ -262,7 +262,7 @@
   <h3>In version 1</h3>
   <ul>
     <li>Time zone detected from the browser, changeable by the parent.</li>
-    <li>A 14-day date strip and a slot list in the parent's local time.</li>
+    <li>A date strip of every day a class can be booked on (today and the 14 after it) and a slot list in the parent's local time.</li>
     <li>A details form: parent name, email, child's name, grade (optional).</li>
     <li>Automatic mentor assignment and a dummy class link.</li>
     <li>A confirmation page with its own URL, showing the time, the mentor and the link.</li>
@@ -427,8 +427,6 @@ erDiagram
     parents {
         int id PK
         text email UK "trimmed and lower-cased"
-        text name
-        text timezone "last zone used"
         datetime created_at
     }
     bookings {
@@ -436,6 +434,7 @@ erDiagram
         text public_id UK "random, the only id in URLs"
         int parent_id FK
         int mentor_id FK
+        text parent_name "as given for this booking"
         text child_name
         int child_grade "optional"
         datetime start_utc "instant, on the hourly grid"
@@ -445,7 +444,7 @@ erDiagram
         date mentor_local_date "India date of start, for the cap"
         int capacity_seq "seat 1 or 2 of that day"
         text status "CONFIRMED or CANCELLED"
-        text class_link
+        text class_link "ends in its own random token"
         text idempotency_key UK
         datetime created_at
         datetime cancelled_at "null until cancelled"
@@ -454,6 +453,7 @@ erDiagram
     </div>
     <figcaption>Four tables. There is no slots table: slots are computed from rules and bookings on each request.</figcaption>
   </figure>
+  <p>There are no migrations. The tables are created at startup, and a database file whose columns are not the ones the models expect stops the app at startup with the command that recreates it (<code>uv run python -m app.seed</code>, which deletes all bookings). Without that check, a file left over from an earlier version would fail on its first query.</p>
 
   <h3>Relationships</h3>
   <div class="table-wrap">
@@ -462,7 +462,7 @@ erDiagram
       <tbody>
         <tr><td class="nowrap">mentor → availability rules</td><td class="nowrap">one to many</td><td>A mentor's weekly working hours, written in the mentor's own wall-clock time. A rule belongs to exactly one mentor and is deleted with them.</td></tr>
         <tr><td class="nowrap">mentor → bookings</td><td class="nowrap">one to many</td><td>The system assigns the mentor; the parent never chooses one. At most one confirmed booking per instant and two per local day.</td></tr>
-        <tr><td class="nowrap">parent → bookings</td><td class="nowrap">one to many</td><td>A parent can have many bookings over time (past, cancelled) but only one that is confirmed and still upcoming.</td></tr>
+        <tr><td class="nowrap">parent → bookings</td><td class="nowrap">one to many</td><td>A parent can have many bookings over time (past, cancelled) but only one that is confirmed and still upcoming. The parent row is the email address and nothing else. The name and time zone they give are kept on each booking: emails are not verified, so a later booking under the same address must not be able to change what an earlier one says.</td></tr>
       </tbody>
     </table>
   </div>
@@ -548,7 +548,7 @@ stateDiagram-v2
     <li><strong>Check the slot itself.</strong> It must sit on the hourly grid, start at least two hours from now, and start less than 14 days from now. Otherwise stop with <code>SLOT_NOT_BOOKABLE</code>.</li>
     <li><strong>Look up the parent</strong> by email. If they already have a confirmed class that has not ended, stop with <code>ALREADY_BOOKED</code>.</li>
     <li><strong>List eligible mentors</strong> for the slot (<a href="#assignment">section 9</a>). If there are none, because every mentor is taken or because none works then, stop with <code>SLOT_UNAVAILABLE</code> and the nearest alternatives.</li>
-    <li><strong>Choose a mentor and a seat</strong>, create or update the parent row, generate the public id and class link, insert the booking. A request that fails leaves no parent row behind.</li>
+    <li><strong>Choose a mentor and a seat</strong>, create the parent row if the email is new, generate the public id and class link, insert the booking. A request that fails leaves no parent row behind.</li>
     <li><strong>Commit.</strong> If a unique index rejects the insert, roll back and retry from step 2, at most three times.</li>
     <li><strong>After the commit</strong>, render the parent's and the mentor's messages and log them. A failure here is logged and never undoes the booking. The mentor dashboard reads bookings directly, so the class shows there either way.</li>
     <li><strong>Respond 201</strong> with the booking.</li>
@@ -588,6 +588,9 @@ stateDiagram-v2
   </div>
 
   <p>Nothing is pre-generated or cached. Ten mentors over 14 days is a few hundred candidate slots, computed in memory per request. Because availability is always derived from the bookings table, it cannot drift out of date.</p>
+
+  <h3>Which dates are listed</h3>
+  <p>The horizon is a length of time, 14 days of 24 hours from now, so it ends at this time of day on the fifteenth calendar date. The slot list and the mentor's dashboard therefore default to every date the horizon reaches: 15 as a rule, and 14 or 16 when a clock change on the way moves the end across midnight. Listing only 14 would leave off the last day's slots, which the booking endpoint accepts and which can be offered as alternatives, and a class booked for that day would be missing from the mentor's page until the next morning.</p>
 
   <h3>Seed shifts</h3>
   <p>Shifts are cut at India midnight, so every class in a shift starts on the same India date. Local times below are for winter (December to mid-March); they move an hour later for parents once their clocks go forward.</p>
@@ -748,7 +751,7 @@ sequenceDiagram
   </div>
 
   <h3>The same request twice</h3>
-  <p>When the details form opens, the browser creates a random key and sends it as the <code>Idempotency-Key</code> header on every attempt for that slot. The key is stored on the booking under a unique index.</p>
+  <p>When the parent chooses a time, the browser creates a random key (32 hex digits from <code>crypto.getRandomValues</code>, which browsers also provide on a plain <code>http://</code> address, where <code>crypto.randomUUID</code> is missing) and sends it as the <code>Idempotency-Key</code> header on every attempt for that slot. The key is stored on the booking under a unique index.</p>
   <ul>
     <li>A repeat with the same key returns the original booking with status 200. The parent sees their confirmation, not an error.</li>
     <li>A new key is made whenever the parent picks a different slot.</li>
@@ -756,6 +759,12 @@ sequenceDiagram
     <li>The submit button is disabled while a request is in flight. That handles the double click; the key handles everything else.</li>
   </ul>
   <p>This matters most when the first request succeeded but the response never arrived. Without the key, the retry would hit the "already booked" rule and the parent would be told they have a class they were never shown.</p>
+  <p>For that to hold, the key has to outlive the page. Each attempt's slot and key are noted in the tab's <code>sessionStorage</code> before the request is sent, and struck off when the server settles the attempt: with a booking, or with a refusal it gives only after finding no booking under that key (<code>ALREADY_BOOKED</code>, <code>SLOT_UNAVAILABLE</code>, <code>SLOT_NOT_BOOKABLE</code>). An attempt cut short by a lost connection, the 15-second time limit, a server error or a reload of the page therefore stays noted. If a later attempt is refused with <code>ALREADY_BOOKED</code>, the browser sends the noted attempts again, newest first, each with its own key:</p>
+  <ul>
+    <li>If one of them had gone through, the server returns the booking it made, and the parent lands on its confirmation with a note that their first try had worked.</li>
+    <li>If none had, the server refuses each, and the parent sees the ordinary "already booked" message.</li>
+  </ul>
+  <p>A repeat cannot book a second class: the server has just refused one for that email.</p>
 
   <h3>The same parent twice</h3>
   <p>A parent is identified by their email, trimmed and lower-cased. Inside the write transaction the service checks for a confirmed booking for that parent whose end time has not passed. If there is one, the request stops with <code>ALREADY_BOOKED</code>.</p>
@@ -767,7 +776,7 @@ sequenceDiagram
 
   <div class="note tradeoff">
     <span class="label">Known gaps without login</span>
-    <p>The <code>ALREADY_BOOKED</code> message still confirms that an email has a booking. And with the cancel flow deferred, a parent who wants a different time has no self-service route in v1. Both are acceptable for a demo; the fix for both is the manage link in <a href="#deferred">section 17</a>. The mentor dashboard is open to any visitor for the same reason (<a href="#decisions">decision 2</a>).</p>
+    <p>The <code>ALREADY_BOOKED</code> message still confirms that an email has a booking. And with the cancel flow deferred, a parent who wants a different time has no self-service route in v1. Both are acceptable for a demo; the fix for both is the manage link in <a href="#deferred">section 17</a>. The mentor dashboard is open to any visitor for the same reason (<a href="#decisions">decision 2</a>). With no login and no check that an email belongs to the person typing it, one visitor can also take every seat by inventing addresses. Verifying the email or limiting requests per visitor would close that; neither is in v1.</p>
   </div>
 </section>
 
@@ -1044,7 +1053,8 @@ flowchart TB
     <li>Each local rendering carries <code>tz_abbr</code> for the start and <code>end_tz_abbr</code> for the end. They differ only when a class spans a clock change.</li>
     <li>Dates are <code>YYYY-MM-DD</code>. Zones are IANA names.</li>
     <li><code>status</code> in a response is the derived status: a confirmed class that has ended is reported as <code>COMPLETED</code>.</li>
-    <li>Errors share one envelope: <code>{"error": {"code", "message", "details"}}</code>. The message is written for the parent and safe to show.</li>
+    <li>Errors share one envelope: <code>{"error": {"code", "message", "details"}}</code>. The message is written for the parent and safe to show. The per-field messages of a <code>VALIDATION_ERROR</code> are the exception: they come from the validation library and are written for developers, so the page shows its own wording beside the field.</li>
+    <li>An unexpected error is caught inside the CORS layer, logged with its traceback, and answered as <code>INTERNAL_ERROR</code>. It carries the same CORS headers as any other response, so the browser can read it.</li>
     <li>Interactive documentation is generated by FastAPI at <code>/docs</code>.</li>
   </ul>
 
@@ -1069,7 +1079,7 @@ flowchart TB
       <tbody>
         <tr><td><code>tz</code></td><td>Yes</td><td>The parent's IANA zone</td></tr>
         <tr><td><code>from</code></td><td>No</td><td>First local date. Defaults to today in <code>tz</code></td></tr>
-        <tr><td><code>to</code></td><td>No</td><td>Last local date, inclusive. Defaults to 13 days after <code>from</code>. The range may not exceed 14 days</td></tr>
+        <tr><td><code>to</code></td><td>No</td><td>Last local date, inclusive. Defaults to 14 days after <code>from</code>, which from today is the last date a class can be booked on (<a href="#slots">section 8</a>). The range may not be longer than that default</td></tr>
       </tbody>
     </table>
   </div>
@@ -1077,7 +1087,7 @@ flowchart TB
 <pre class="code"><code>{
   "timezone": "America/New_York",
   "from": "2027-03-16",
-  "to": "2027-03-29",
+  "to": "2027-03-30",
   "days": [
     {
       "date": "2027-03-16",
@@ -1110,11 +1120,11 @@ flowchart TB
   <ul>
     <li>Days are the parent's local dates. A day with no slots is returned with an empty list so the date strip can show it.</li>
     <li><code>status</code> is <code>available</code> or <code>full</code>. The number of free mentors is not exposed.</li>
-    <li>An unknown zone, a malformed date or a range over 14 days returns 422 <code>VALIDATION_ERROR</code>.</li>
+    <li>An unknown zone, a malformed date, a date outside the years 2000 to 2100 or a range longer than the default returns 422 <code>VALIDATION_ERROR</code>.</li>
   </ul>
 
   <h3><code>POST /api/bookings</code></h3>
-  <p>Header: <code>Idempotency-Key: &lt;uuid&gt;</code>, required. Any token of 8 to 128 letters, digits, hyphens and underscores is accepted; the browser sends a UUID.</p>
+  <p>Header: <code>Idempotency-Key: &lt;token&gt;</code>, required. Any token of 8 to 128 letters, digits, hyphens and underscores is accepted; the browser sends 32 random hex digits.</p>
 <pre class="code"><code>{
   "start_utc": "2027-03-16T21:00:00Z",
   "parent": {
@@ -1128,8 +1138,8 @@ flowchart TB
     <table>
       <thead><tr><th>Field</th><th>Rule</th></tr></thead>
       <tbody>
-        <tr><td><code>start_utc</code></td><td>Must include an offset; normalized to UTC. Must be on the hourly grid, at least 2 hours ahead and less than 14 days ahead</td></tr>
-        <tr><td><code>parent.name</code>, <code>child.name</code></td><td>1 to 80 characters after trimming</td></tr>
+        <tr><td><code>start_utc</code></td><td>Must include an offset; normalized to UTC. Must be on the hourly grid, at least 2 hours ahead and less than 14 days ahead. An instant too near year 1 or year 9999 to convert is refused as malformed</td></tr>
+        <tr><td><code>parent.name</code>, <code>child.name</code></td><td>1 to 80 characters. Each run of whitespace, line breaks and control characters is first made a single space, so a name is always one line of text and cannot add a line of its own to the notification text or the server log</td></tr>
         <tr><td><code>parent.email</code></td><td>Well-formed address; trimmed and lower-cased before use</td></tr>
         <tr><td><code>parent.timezone</code></td><td>A zone the server can load</td></tr>
         <tr><td><code>child.grade</code></td><td>Optional; 1 to 12</td></tr>
@@ -1142,7 +1152,7 @@ flowchart TB
   "status": "CONFIRMED",
   "start_utc": "2027-03-16T21:00:00Z",
   "end_utc":   "2027-03-16T22:00:00Z",
-  "class_link": "https://meet.codeyoung.example/trial/bk_9f3KqT7xLm2VbN4c",
+  "class_link": "https://meet.codeyoung.example/trial/Qm7TzR4kWc9LpX2a",
   "parent": { "name": "Dana Whitfield", "email": "dana@example.com" },
   "child":  { "name": "Leo", "grade": 5 },
   "mentor": { "name": "Ananya Iyer", "bio": "Teaches Scratch and Python to ages 8 to 14." },
@@ -1167,7 +1177,8 @@ flowchart TB
   <ul>
     <li>A booking's <code>id</code> is a random token. Booking row ids never leave the server, so bookings cannot be enumerated or guessed.</li>
     <li>The mentor's email is not returned to the parent.</li>
-    <li>The class link uses the reserved <code>.example</code> domain so it is plainly a placeholder.</li>
+    <li>The class link uses the reserved <code>.example</code> domain so it is plainly a placeholder. It ends in a random token of its own, not the booking's <code>id</code>: the mentor sees the link, and the <code>id</code> opens the parent's confirmation page.</li>
+    <li><code>parent.name</code> is the name given for this booking, even if the same email has since booked under another.</li>
   </ul>
 
   <p>Response 409 when the slot was taken between viewing and submitting:</p>
@@ -1202,7 +1213,7 @@ flowchart TB
       <thead><tr><th>Query parameter</th><th>Required</th><th>Meaning</th></tr></thead>
       <tbody>
         <tr><td><code>from</code></td><td>No</td><td>First date on the mentor's calendar. Defaults to today in the mentor's zone</td></tr>
-        <tr><td><code>to</code></td><td>No</td><td>Last date, inclusive. Defaults to 13 days after <code>from</code>. The range may not exceed 31 days</td></tr>
+        <tr><td><code>to</code></td><td>No</td><td>Last date, inclusive. Defaults to 14 days after <code>from</code>, which from today is the last date a class can be booked on. The range may not exceed 31 days</td></tr>
       </tbody>
     </table>
   </div>
@@ -1210,7 +1221,7 @@ flowchart TB
 <pre class="code"><code>{
   "mentor": { "id": 4, "name": "Ananya Iyer", "timezone": "Asia/Kolkata" },
   "from": "2027-03-17",
-  "to": "2027-03-30",
+  "to": "2027-03-31",
   "max_classes_per_day": 2,
   "days": [
     {
@@ -1219,7 +1230,6 @@ flowchart TB
       "is_full": true,
       "bookings": [
         {
-          "id": "bk_Xw41pRz8QeLd0aTn",
           "status": "CONFIRMED",
           "start_utc": "2027-03-16T19:00:00Z",
           "end_utc":   "2027-03-16T20:00:00Z",
@@ -1241,9 +1251,9 @@ flowchart TB
           },
           "parent": { "name": "Imogen Clarke" },
           "child":  { "name": "Freya", "grade": 4 },
-          "class_link": "https://meet.codeyoung.example/trial/bk_Xw41pRz8QeLd0aTn"
+          "class_link": "https://meet.codeyoung.example/trial/Hd2Kq8ZsLp40VxTe"
         },
-        { "id": "bk_9f3KqT7xLm2VbN4c", "…": "the New York booking above, 2:30 AM in India" }
+        { "…": "the New York booking above, 2:30 AM in India" }
       ]
     },
     { "date": "2027-03-18", "booked_count": 0, "is_full": false, "bookings": [] }
@@ -1253,9 +1263,9 @@ flowchart TB
     <li>Days are dates on the mentor's calendar, the same dates the cap counts on. <code>booked_count</code> is exactly the number the system compares with the cap: classes are grouped by the <code>mentor_local_date</code> stored on each booking, the column the unique index counts seats on.</li>
     <li>Every date in the range is returned, including empty ones.</li>
     <li>Each class carries both renderings, so the dashboard can show the parent's local time beneath the mentor's.</li>
-    <li>The parent's name and the child's name and grade are included. The parent's email is not.</li>
+    <li>The parent's name and the child's name and grade are included. The parent's email is not, and neither is the booking's <code>id</code>: this page has no login, and the <code>id</code> opens the confirmation page, which shows the email. The class link identifies a class here, and it does not contain the <code>id</code>.</li>
     <li>Only confirmed and completed classes are listed.</li>
-    <li>An unknown mentor returns 404 <code>MENTOR_NOT_FOUND</code>.</li>
+    <li>An unknown mentor returns 404 <code>MENTOR_NOT_FOUND</code>. So does an id that no row could have, such as zero or a number too large for the database.</li>
   </ul>
 
   <h3>Error codes</h3>
@@ -1263,7 +1273,7 @@ flowchart TB
     <table>
       <thead><tr><th>Code</th><th>HTTP</th><th>When</th><th>What the parent sees</th></tr></thead>
       <tbody>
-        <tr><td><code>VALIDATION_ERROR</code></td><td>422</td><td>A field or parameter is missing or malformed. <code>details.fields</code> lists each as <code>{field, message}</code>, with paths such as <code>parent.email</code></td><td>A message beside the field</td></tr>
+        <tr><td><code>VALIDATION_ERROR</code></td><td>422</td><td>A field or parameter is missing or malformed. <code>details.fields</code> lists each as <code>{field, message}</code>, with paths such as <code>parent.email</code></td><td>A message beside the field, in the page's own words</td></tr>
         <tr><td><code>SLOT_NOT_BOOKABLE</code></td><td>422</td><td>The instant is off the grid, in the past, inside the notice window or beyond the horizon. <code>details.reason</code> is <code>off_grid</code>, <code>too_soon</code> or <code>too_far</code></td><td>"That time can no longer be booked", and the list reloads</td></tr>
         <tr><td><code>SLOT_UNAVAILABLE</code></td><td>409</td><td>No mentor is eligible at commit time, or none works at that time. <code>details.alternatives</code> holds up to three open slots</td><td>The closest open times, each bookable in one click</td></tr>
         <tr><td><code>ALREADY_BOOKED</code></td><td>409</td><td>The email has an upcoming confirmed class</td><td>A message with no booking details</td></tr>
@@ -1337,10 +1347,12 @@ flowchart TB
         <tr><td>A full slot is selected</td><td>"4:00 PM is fully booked", with the three nearest open times</td><td>Pick one of them</td></tr>
         <tr><td>Nothing open in the next 14 days</td><td>"We're fully booked for the next two weeks"</td><td>Check back; no dead-end form</td></tr>
         <tr><td>A field is invalid</td><td>A message beside the field, announced to screen readers</td><td>Correct it</td></tr>
+        <tr><td>The server refuses a field the page had accepted</td><td>The page's own message beside that field, saying what to check. The server's wording is for developers and is not shown</td><td>Correct it</td></tr>
         <tr><td>The slot was taken while typing</td><td>"5:00 PM on Tuesday 16 March was just taken", with the closest open times; the details are kept</td><td>Book an alternative in one click</td></tr>
         <tr><td>The slot closed while typing (now under two hours away)</td><td>"That time can no longer be booked", and the times reload</td><td>Choose another time; the details are kept</td></tr>
         <tr><td>The email already has a class</td><td>"You already have a trial class coming up. Check your confirmation for the details."</td><td>Nothing further in v1</td></tr>
-        <tr><td>The network failed on submit</td><td>"We couldn't reach the server, so your booking may not have gone through. Press Book this class again. You won't be booked twice."</td><td>Try again; the same key means no double booking</td></tr>
+        <tr><td>The email already has a class, and it is one an earlier try from this browser booked without the answer arriving</td><td>That booking's confirmation, headed "Your first try at booking had gone through."</td><td>Nothing; they have their class (<a href="#duplicates">section 11</a>)</td></tr>
+        <tr><td>The network failed on submit, or no answer came within 15 seconds</td><td>"We couldn't reach the server, so your booking may not have gone through. Press Book this class again. You won't be booked twice."</td><td>Try again; the same key means no double booking</td></tr>
         <tr><td>The server is busy, or fails</td><td>"We're busy right now" or "Something went wrong on our side", with the same promise about trying again</td><td>Try again</td></tr>
         <tr><td>The email was changed after a lost response</td><td>"This time is already booked with the email address you entered first"</td><td>Change it back to see that booking</td></tr>
         <tr><td>The link names a time zone the server does not know</td><td>Times in New York time, with a notice naming the zone that could not be used</td><td>Choose their own zone</td></tr>
@@ -1355,13 +1367,14 @@ flowchart TB
     <li>The submit button is disabled while a request is in flight.</li>
     <li>Fully booked times remain reachable by keyboard and explain themselves when focused, since a silently disabled button tells the parent nothing.</li>
     <li>Error messages are announced through a live region.</li>
-    <li>Each chosen time gets one idempotency key, kept for as long as the page is open, so every attempt at that time, retries included, sends the same key.</li>
+    <li>Each chosen time gets one idempotency key, kept for as long as the page is open, so every attempt at that time, retries included, sends the same key. Each attempt is also noted in the tab's session storage until the server settles it, so a reload does not lose the way back to a booking that went through.</li>
+    <li>Every request is given 15 seconds. Running out of time is treated like a lost connection: a list shows its "couldn't load" state with a retry, and for a booking the outcome is unknown and trying again is safe.</li>
     <li>The time zone is kept in the URL (<code>?tz=</code>), so a refresh or a shared link shows the same times.</li>
     <li>The browser never builds a <code>Date</code> from a local time. It prints the wall-clock digits the server sent, so the zone the parent chose can differ from the device's.</li>
   </ul>
 
   <h3>The mentor's dashboard</h3>
-  <p>A read-only page at <code>/mentor</code>. The mentor picks their name from the roster and the choice is kept in the URL (<code>/mentor/4</code>), so the page can be bookmarked. It lists the next 14 days of classes grouped by India date, which is the date the cap counts on. The "2 of 2" a mentor sees is therefore exactly what the system enforces.</p>
+  <p>A read-only page at <code>/mentor</code>. The mentor picks their name from the roster and the choice is kept in the URL (<code>/mentor/4</code>), so the page can be bookmarked. It lists every date a class can be booked on, today and the 14 after it, grouped by India date, which is the date the cap counts on. The "2 of 2" a mentor sees is therefore exactly what the system enforces.</p>
 
   <div class="wire" role="img" aria-label="Sketch of the mentor dashboard for Ananya Iyer: two classes on Wednesday 17 March marked 2 of 2 and full, and one class on Thursday 18 March marked 1 of 2">
     <p class="wire-title">Ananya Iyer's classes</p>
@@ -1422,7 +1435,7 @@ flowchart TB
       <thead><tr><th>Level</th><th>Covers</th><th>How</th></tr></thead>
       <tbody>
         <tr><td class="nowrap">Domain unit tests</td><td>Slot generation, local rendering, day boundaries, the assignment order, the cap's day boundary</td><td>Plain function calls with fixed dates across the matrix in <a href="#dst">section 13</a></td></tr>
-        <tr><td class="nowrap">API tests</td><td>The happy path, each error code, an idempotent replay, the duplicate-email rule, the response shapes, and the mentor schedule: grouping by India date, the daily count, the derived completed status</td><td>FastAPI's test client with a temporary database and a fixed clock</td></tr>
+        <tr><td class="nowrap">API tests</td><td>The happy path, each error code, an idempotent replay, the duplicate-email rule, the response shapes, inputs at the edges (dates and ids too large to compute with, names with line breaks), and the mentor schedule: grouping by India date, the daily count, the derived completed status</td><td>FastAPI's test client with a temporary database and a fixed clock</td></tr>
         <tr><td class="nowrap">Concurrency tests</td><td>The three cases in <a href="#concurrency">section 10</a></td><td>Real threads against a file database</td></tr>
         <tr><td class="nowrap">Constraint tests</td><td>Each unique index rejects the row it exists to reject</td><td>Direct inserts that bypass the service</td></tr>
         <tr><td class="nowrap">Frontend tests</td><td>Time formatting, the slot rules, the API client's error handling, and each screen's states: the timetable, the full-time notice, form validation, every booking error and its recovery, the confirmation page, the mentor dashboard's seats and cap</td><td>Vitest and Testing Library with a mocked <code>fetch</code></td></tr>
@@ -1482,7 +1495,7 @@ flowchart TB
         <tr>
           <td>2</td>
           <td><strong>Mentor dashboard without login</strong></td>
-          <td>Any visitor can pick any mentor. The page shows the parent's name and the child's name and grade, but not the parent's email.</td>
+          <td>Any visitor can pick any mentor. The page shows the parent's name and the child's name and grade, but not the parent's email, and not the booking id that would open the parent's confirmation page.</td>
           <td>Keep for the demo and state the gap in the README. A real deployment needs mentor login before this page is exposed.</td>
         </tr>
         <tr>

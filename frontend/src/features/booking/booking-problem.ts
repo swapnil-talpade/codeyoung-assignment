@@ -1,16 +1,20 @@
 /** What a failed booking attempt means for the parent, and what they can do next. */
 
-import { ApiError, fieldProblems, NetworkError, slotAlternatives } from "@/api/errors"
+import { ApiError, NetworkError, refusedFields, slotAlternatives } from "@/api/errors"
 import type { Slot } from "@/api/types"
-import { fromServerProblems, type DetailsErrors } from "@/features/booking/details"
+import {
+  firstInvalidField,
+  fromRefusedFields,
+  type DetailsErrors,
+} from "@/features/booking/details"
 
 export type BookingProblem =
   /** Taken between viewing and booking. The server offers the nearest open times. */
   | { kind: "slot-taken"; alternatives: Slot[] }
   /** Now too soon, or otherwise closed. The slots are reloaded. */
   | { kind: "slot-closed" }
-  /** The server disagreed with what was typed. */
-  | { kind: "fields"; fields: DetailsErrors; general: string[] }
+  /** The server refused something typed into the form. */
+  | { kind: "fields"; fields: DetailsErrors }
   /** Anything else: a message, and the same button to try again. */
   | { kind: "message"; title: string; detail: string }
 
@@ -31,8 +35,11 @@ export function describeBookingProblem(error: Error): BookingProblem {
       return { kind: "slot-taken", alternatives: slotAlternatives(error) }
     case "SLOT_NOT_BOOKABLE":
       return { kind: "slot-closed" }
-    case "VALIDATION_ERROR":
-      return { kind: "fields", ...fromServerProblems(fieldProblems(error)) }
+    case "VALIDATION_ERROR": {
+      const fields = fromRefusedFields(refusedFields(error))
+      // A refusal of something the parent did not type is not theirs to put right.
+      return firstInvalidField(fields) ? { kind: "fields", fields } : somethingWentWrong()
+    }
     case "ALREADY_BOOKED":
       return {
         kind: "message",

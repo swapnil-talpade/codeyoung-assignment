@@ -6,7 +6,7 @@ import { booking } from "@/test/fixtures"
 import { renderApp } from "@/test/render-app"
 
 const PATH = "/bookings/bk_9f3KqT7xLm2VbN4c"
-const LINK = "https://meet.codeyoung.example/trial/bk_9f3KqT7xLm2VbN4c"
+const LINK = "https://meet.codeyoung.example/trial/Qm7TzR4kWc9LpX2a"
 
 describe("the confirmation page", () => {
   it("loads the booking from its address alone and shows it in the parent's time", async () => {

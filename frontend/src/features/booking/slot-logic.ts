@@ -8,6 +8,7 @@ import {
   formatLongDate,
   formatShortDay,
   localDateOf,
+  startReading,
   zoneMark,
   type ZoneReading,
 } from "@/lib/time"
@@ -57,7 +58,7 @@ export function groupByPeriod(slots: Slot[]): SlotGroup[] {
  * slot then carries its abbreviation, so the two 1:00 AM slots can be told apart.
  */
 export function hasMixedZones(slots: Slot[]): boolean {
-  return new Set(slots.map((slot) => `${slot.tz_abbr} ${slot.utc_offset}`)).size > 1
+  return distinctReadings(slots.map(startReading)).length > 1
 }
 
 /** "5:00 PM", or "1:00 AM BST" when its day needs the zone to tell slots apart. */
@@ -89,24 +90,23 @@ export function shortDate(slot: Slot): string {
 }
 
 /**
- * The open slots nearest in time to `targetUtc`, nearest first. When two are equally
- * near, the earlier one comes first. Times are compared as instants, so a clock change
- * between them cannot skew the distance.
+ * The open slots nearest in time to `targetUtc`, listed in the order they happen, the
+ * way a timetable is read. When two are equally near and only one fits, the earlier one
+ * is kept. Times are compared as instants, so a clock change between them cannot skew
+ * the distance.
  */
 export function nearestOpenSlots(days: SlotDay[], targetUtc: string, count = 3): Slot[] {
   const target = Date.parse(targetUtc)
-  return allSlots(days)
+  const nearest = allSlots(days)
     .filter((slot) => slot.status === "available" && slot.start_utc !== targetUtc)
     .map((slot) => ({ slot, at: Date.parse(slot.start_utc) }))
     .sort((a, b) => Math.abs(a.at - target) - Math.abs(b.at - target) || a.at - b.at)
     .slice(0, count)
     .map(({ slot }) => slot)
+  return inTimeOrder(nearest)
 }
 
-/**
- * The same slots in the order they happen. The nearest times are found nearest first,
- * but a list of them is read like a timetable, earliest first.
- */
+/** The same slots in the order they happen. The server sends its alternatives nearest first. */
 export function inTimeOrder(slots: Slot[]): Slot[] {
   return slots.toSorted((a, b) => Date.parse(a.start_utc) - Date.parse(b.start_utc))
 }
@@ -131,7 +131,7 @@ export function defaultDate(days: SlotDay[], chosenUtc: string | null): string |
 export function zoneReadingsFor(days: SlotDay[], date: string): ZoneReading[] {
   const day = days.find((d) => d.date === date)
   const slots = day?.slots.length ? day.slots : (days.find((d) => d.slots.length)?.slots ?? [])
-  return distinctReadings(slots.map((slot) => ({ abbr: slot.tz_abbr, offset: slot.utc_offset })))
+  return distinctReadings(slots.map(startReading))
 }
 
 /**
@@ -139,13 +139,9 @@ export function zoneReadingsFor(days: SlotDay[], date: string): ZoneReading[] {
  * 17 March" on another, with the zone when the two are in different zones.
  */
 export function timeRelativeTo(slot: Slot, other: Slot): string {
-  const sameZone = zoneMark(readingOf(slot)) === zoneMark(readingOf(other))
+  const sameZone = zoneMark(startReading(slot)) === zoneMark(startReading(other))
   const time = slotTime(slot, !sameZone)
   return slotDate(slot) === slotDate(other) ? time : `${time} on ${formatLongDate(slot.start_local)}`
-}
-
-function readingOf(slot: Slot): ZoneReading {
-  return { abbr: slot.tz_abbr, offset: slot.utc_offset }
 }
 
 /** "5:00 PM, 2:00 PM and 9:00 AM on Thursday 18 March", each named against `reference`. */

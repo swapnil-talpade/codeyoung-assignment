@@ -1,37 +1,25 @@
 import * as React from "react"
-import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 // The one bold element: a highlighter stroke over the chosen time. It is used for that
-// and nothing else.
-const highlightVariants = cva("highlight rounded-[2px] bg-transparent px-1", {
-  variants: {
-    stroke: {
-      // A pen stroke that sits low on the line, the way a highlighter is drawn.
-      marker: "[--highlight-height:72%]",
-      full: "",
-    },
-    wipe: {
-      true: "motion-safe:animate-highlight",
-      false: "",
-    },
-  },
-  defaultVariants: {
-    stroke: "marker",
-    wipe: false,
-  },
-})
+// and nothing else. The stroke sits low on the line, the way a highlighter is drawn.
 
 function Highlight({
   className,
-  stroke,
-  wipe,
+  wipe = false,
   ...props
-}: React.ComponentProps<"mark"> & VariantProps<typeof highlightVariants>) {
+}: React.ComponentProps<"mark"> & {
+  /** Draws the stroke across from the left, once, when the mark appears. */
+  wipe?: boolean
+}) {
   return (
     <mark
       data-slot="highlight"
-      className={cn(highlightVariants({ stroke, wipe }), className)}
+      className={cn(
+        "highlight rounded-[2px] bg-transparent px-1 [--highlight-height:72%]",
+        wipe && "motion-safe:animate-highlight",
+        className
+      )}
       {...props}
     />
   )

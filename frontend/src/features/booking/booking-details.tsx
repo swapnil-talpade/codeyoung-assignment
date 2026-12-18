@@ -105,16 +105,6 @@ export function BookingDetails({
             </AlertDescription>
           </Alert>
         ) : null}
-        {problem?.kind === "fields" && problem.general.length > 0 ? (
-          <Alert variant="error" ref={problemRef} tabIndex={-1}>
-            <AlertTitle>Some details need checking.</AlertTitle>
-            <AlertDescription>
-              {problem.general.map((message) => (
-                <p key={message}>{message}</p>
-              ))}
-            </AlertDescription>
-          </Alert>
-        ) : null}
         {slotGone ? null : (
           <div>
             <Button type="submit" disabled={pending} className="w-full sm:w-auto">

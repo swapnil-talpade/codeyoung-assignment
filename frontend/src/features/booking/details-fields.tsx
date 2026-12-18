@@ -9,6 +9,9 @@ import {
   type DetailsField,
 } from "@/features/booking/details"
 
+/** The server's limit for a name. */
+const NAME_MAX_LENGTH = 80
+
 interface DetailsFieldsProps {
   details: Details
   errors: DetailsErrors
@@ -20,7 +23,14 @@ export function DetailsFields({ details, errors, onChange }: DetailsFieldsProps)
 
   return (
     <FieldGroup className="sm:grid-cols-2">
-      <DetailsInput {...shared} field="parentName" label="Your name" autoComplete="name" required />
+      <DetailsInput
+        {...shared}
+        field="parentName"
+        label="Your name"
+        autoComplete="name"
+        maxLength={NAME_MAX_LENGTH}
+        required
+      />
       <DetailsInput
         {...shared}
         field="email"
@@ -29,6 +39,9 @@ export function DetailsFields({ details, errors, onChange }: DetailsFieldsProps)
         inputMode="email"
         autoComplete="email"
         spellCheck={false}
+        // The longest address there can be. Cut short without a word, a long one would
+        // become an address that is not theirs.
+        maxLength={254}
         required
       />
       <DetailsInput
@@ -36,6 +49,7 @@ export function DetailsFields({ details, errors, onChange }: DetailsFieldsProps)
         field="childName"
         label="Your child's name"
         autoComplete="off"
+        maxLength={NAME_MAX_LENGTH}
         required
       />
       <DetailsInput
@@ -79,7 +93,6 @@ function DetailsInput({
       <Input
         id={id}
         name={field}
-        maxLength={80}
         value={details[field]}
         onChange={(event) => onChange(field, event.target.value)}
         aria-invalid={error ? true : undefined}

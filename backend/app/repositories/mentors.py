@@ -18,7 +18,13 @@ def list_active_with_hours(session: Session) -> list[Mentor]:
     return list(session.scalars(query))
 
 
+# The largest integer SQLite stores. A larger one cannot even be put in a query.
+_MAX_ID = 2**63 - 1
+
+
 def get(session: Session, mentor_id: int) -> Mentor | None:
+    if not 0 < mentor_id <= _MAX_ID:
+        return None  # no row can have this id
     return session.get(Mentor, mentor_id)
 
 

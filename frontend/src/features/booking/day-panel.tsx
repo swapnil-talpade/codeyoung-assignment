@@ -1,7 +1,7 @@
 import { useId } from "react"
 
 import type { Slot, SlotDay } from "@/api/types"
-import { TimeSlot } from "@/components/ui/time-slot"
+import { TimeSlot, TimeSlotGrid } from "@/components/ui/time-slot"
 import { ClosedDayNotice, FullSlotNotice } from "@/features/booking/day-notices"
 import {
   dayAvailability,
@@ -11,7 +11,7 @@ import {
   type SlotGroup,
 } from "@/features/booking/slot-logic"
 import type { TimetableActions } from "@/features/booking/timetable"
-import { formatClock, formatLongDate, zoneMark } from "@/lib/time"
+import { formatClock, formatLongDate, startReading, zoneMark } from "@/lib/time"
 
 interface DayPanelProps {
   day: SlotDay
@@ -68,10 +68,7 @@ function PeriodRow({ group, days, withZone, chosenUtc, inspectedUtc, actions }: 
       <h3 id={headingId} className="text-sm font-semibold text-muted-foreground sm:pt-3.5">
         {group.period}
       </h3>
-      <ul
-        aria-labelledby={headingId}
-        className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2"
-      >
+      <TimeSlotGrid aria-labelledby={headingId}>
         {group.slots.map((slot) => (
           <li key={slot.start_utc}>
             <SlotCell
@@ -82,7 +79,7 @@ function PeriodRow({ group, days, withZone, chosenUtc, inspectedUtc, actions }: 
             />
           </li>
         ))}
-      </ul>
+      </TimeSlotGrid>
       {inspected ? (
         <FullSlotNotice
           className="sm:col-start-2"
@@ -105,7 +102,7 @@ interface SlotCellProps {
 
 function SlotCell({ slot, withZone, chosen, actions }: SlotCellProps) {
   const full = slot.status === "full"
-  const zone = withZone ? zoneMark({ abbr: slot.tz_abbr, offset: slot.utc_offset }) : undefined
+  const zone = withZone ? zoneMark(startReading(slot)) : undefined
   const note = full ? (zone ? `${zone}, full` : "Full") : zone
 
   return (
