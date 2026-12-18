@@ -195,7 +195,7 @@
     <li><a href="#ux"><span class="num">15</span>Screens and states</a></li>
     <li><a href="#testing"><span class="num">16</span>Testing</a></li>
     <li><a href="#deferred"><span class="num">17</span>Deferred work</a></li>
-    <li><a href="#decisions"><span class="num">18</span>Decisions to confirm</a></li>
+    <li><a href="#decisions"><span class="num">18</span>Decisions and defaults</a></li>
   </ol>
 </nav>
 
@@ -206,9 +206,9 @@
   <h1>Trial class booking: technical design</h1>
   <p class="lede">How a parent in the US or UK books a one-hour trial class with one of ten India-based mentors, and how the system stays correct across time zones, clock changes, a two-class daily cap and simultaneous bookings.</p>
   <ul class="meta">
-    <li>Draft for review</li>
-    <li>17 December 2026</li>
-    <li>Nothing is built yet</li>
+    <li>Describes the app as built</li>
+    <li>Updated 18 December 2026</li>
+    <li>To run it, see <a href="../README.md">README.md</a></li>
   </ul>
 </header>
 
@@ -228,9 +228,9 @@
     <li><strong>"Fully booked" is a designed state.</strong> Ten mentors at two classes each is 20 seats a day against about 20 parents a day, so the system runs at capacity.</li>
   </ol>
 
-  <div class="note open">
-    <span class="label">Needs your call</span>
-    <p>Eight defaults were chosen without asking. They are collected in <a href="#decisions">section 18</a>, each with a recommendation.</p>
+  <div class="note">
+    <span class="label">Where to find things</span>
+    <p>How to install, configure, run and test the app is in <a href="../README.md">README.md</a>, with the seed data, the settings and a summary of the API. This document explains why the app is built the way it is. The choices that were open to argument are collected in <a href="#decisions">section 18</a>, each with what it costs.</p>
   </div>
 </section>
 
@@ -385,12 +385,17 @@ frontend/
     features/mentor/    <span class="c"># the mentor dashboard</span>
     lib/                <span class="c"># wall-clock formatting, time zone list, days to draw while loading</span>
     test/               <span class="c"># fixtures and a fetch mock</span>
-docs/tech-design.html
-README.md  TRANSCRIPT.md  Makefile  .env.example</code></pre>
+docs/
+  tech-design.html      <span class="c"># this document</span>
+  screenshots/          <span class="c"># the three pictures in the README</span>
+Makefile                <span class="c"># make start, make start-fresh, make seed</span>
+README.md               <span class="c"># install, configure, run, test; seed data; API summary; trade-offs</span>
+TRANSCRIPT.md           <span class="c"># the AI-assisted development sessions</span></code></pre>
+  <p>There is no <code>.env</code> file. Every setting is an environment variable with a default in <code>backend/app/config.py</code>, so the app runs with nothing set. The README lists them.</p>
 
   <h3>Why this stack</h3>
   <ul>
-    <li><strong>FastAPI:</strong> request validation through Pydantic and generated OpenAPI docs at <code>/docs</code>, which covers the brief's API documentation requirement.</li>
+    <li><strong>FastAPI:</strong> request validation through Pydantic and generated OpenAPI docs at <code>/docs</code>. Together with the endpoint and error tables in the README, that covers the brief's API documentation requirement.</li>
     <li><strong>SQLite:</strong> a reviewer clones and runs, with no database to install. It allows one writer at a time, which makes the critical section simple, and every constraint used here also exists in PostgreSQL.</li>
     <li><strong>No date library in the browser:</strong> the server sends display-ready local times, so the frontend needs none.</li>
     <li><strong>shadcn/ui on Tailwind:</strong> accessible primitives (tabs, popover, searchable list) that live in the repo as source, so they are restyled through one set of design tokens instead of fighting a packaged theme. <a href="#ux">Section 15</a> describes the system.</li>
@@ -1452,8 +1457,29 @@ flowchart TB
       </tbody>
     </table>
   </div>
+  <h3>Running them</h3>
+<pre class="code"><code>cd backend
+uv run pytest                  <span class="c"># 609 tests, about 3 seconds</span>
+uv run ruff check .
+uv run ruff format --check .
+
+cd frontend
+npm test                       <span class="c"># 138 tests</span>
+npm run typecheck
+npm run lint
+npm run build</code></pre>
   <h3>Seeing a clock change in the running app</h3>
-  <p>Today is in December and the horizon is 14 days, so the live app cannot reach March. Setting <code>DEMO_NOW=2027-03-10T12:00:00Z</code> starts the injected clock at that instant, and it runs forward from there. A reviewer can then watch New York's slots shift across 14 March while London's stay put until the 28th.</p>
+  <p>A parent can book 14 days ahead, so in most weeks no clock change is in view. Setting <code>DEMO_NOW</code> starts the injected clock at that instant, and it runs forward from there. The README gives the two commands and what to look for.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Started with</th><th>What the booking page shows</th></tr></thead>
+      <tbody>
+        <tr><td class="nowrap"><code>DEMO_NOW=2027-03-10T12:00:00Z</code></td><td>New York has 16 times on Saturday 13 March, from 8:00 AM, and 15 on Sunday 14 March, from 9:00 AM. London and Phoenix do not move on any day in view; London changes on the 28th.</td></tr>
+        <tr><td class="nowrap"><code>DEMO_NOW=2027-10-25T12:00:00Z</code></td><td>London on Sunday 31 October lists 1:00 AM twice, as BST and as GMT. Dublin lists the same pair as IST and GMT.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>Bookings made under one clock stay in the database under the other, so <code>make start-fresh</code> is the command to use when changing it.</p>
   <h3>Not covered</h3>
   <ul>
     <li>End-to-end browser tests in the repository. The flow is short and the logic sits behind the API, where it is tested directly. During development the built app was walked through in headless Chrome against the real API, at phone and desktop widths, with an accessibility scan of each screen; that script is not part of the submission.</li>
@@ -1486,63 +1512,59 @@ flowchart TB
 
 <!-- 18 -->
 <section id="decisions">
-  <h2><span class="num">18</span>Decisions to confirm</h2>
-  <p>Defaults chosen while writing this document. Each can be changed before the build starts at no cost.</p>
-  <div class="note checked">
-    <span class="label">Decided</span>
-    <p>17 December: the mentor dashboard is part of version 1. It was previously deferred, with the mentor's copy of a booking only written to the server log.</p>
-  </div>
+  <h2><span class="num">18</span>Decisions and defaults</h2>
+  <p>The choices that were open to argument, each as it was built, with the reason and what it costs. The first and the mentor dashboard were settled in review before the build; the rest were proposed as defaults in the first draft of this document and kept.</p>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>#</th><th>Decision</th><th>Current default</th><th>Recommendation</th></tr></thead>
+      <thead><tr><th>#</th><th>Decision</th><th>What was built</th><th>Why, and what it costs</th></tr></thead>
       <tbody>
         <tr>
           <td>1</td>
           <td><strong>What "per day" means for a mentor whose hours cross midnight</strong></td>
-          <td>Calendar day in India, as you chose. Seed shifts are cut at midnight so the four-in-a-row case cannot occur.</td>
-          <td>Keep it. It is the literal reading of the brief and the easiest to explain. The working-day alternative is documented and is a one-constant change.</td>
+          <td>The calendar day in India, by class start. Seed shifts are cut at midnight so the four-in-a-row case cannot occur.</td>
+          <td>It is the literal reading of the brief and the easiest to explain. The working-day alternative is described in <a href="#assignment">section 9</a> and is a one-constant change.</td>
         </tr>
         <tr>
           <td>2</td>
           <td><strong>Mentor dashboard without login</strong></td>
-          <td>Any visitor can pick any mentor. The page shows the parent's name and the child's name and grade, but not the parent's email, and not the booking id that would open the parent's confirmation page.</td>
-          <td>Keep for the demo and state the gap in the README. A real deployment needs mentor login before this page is exposed.</td>
+          <td>Part of version 1, where the first draft deferred it and only wrote the mentor's copy of a booking to the server log. Any visitor can pick any mentor. The page shows the parent's name and the child's name and grade, but not the parent's email, and not the booking id that would open the parent's confirmation page.</td>
+          <td>The brief asks that the mentor receives the booking in their own time. The page is there to show that, not to secure it, and the README states the gap. A real deployment needs mentor login before this page is exposed.</td>
         </tr>
         <tr>
           <td>3</td>
           <td><strong>One upcoming class per email</strong></td>
           <td>Enforced, even though cancel is deferred.</td>
-          <td>Keep it. It is the duplicate rule you asked about. A reviewer testing twice uses a second email.</td>
+          <td>A trial is one class, and this is the rule that stops duplicate bookings. Until the manage link exists, a parent who wants another time cannot change it themselves, and a reviewer testing twice uses a second email.</td>
         </tr>
         <tr>
           <td>4</td>
           <td><strong>Class length, notice, horizon</strong></td>
           <td>60 minutes, 2 hours, 14 days.</td>
-          <td>Keep. All three are settings.</td>
+          <td>All three are settings. The wording on the pages ("One hour", "the next two weeks") is written for these values.</td>
         </tr>
         <tr>
           <td>5</td>
           <td><strong>Fully booked times</strong></td>
           <td>Shown, disabled, with alternatives.</td>
-          <td>Keep. Hiding them is tidier, but the brief asks for unavailable slots to be explained.</td>
+          <td>Hiding them is tidier, but the brief asks for unavailable slots to be explained.</td>
         </tr>
         <tr>
           <td>6</td>
           <td><strong>Confirmation page with its own URL</strong></td>
           <td>Included: one extra endpoint and a second route.</td>
-          <td>Keep. A confirmation that vanishes on refresh is a poor experience, and the manage link builds on it.</td>
+          <td>A confirmation that vanishes on refresh is a poor experience, and the manage link builds on it. Anyone who has the address can open the page, which is why the id is a random token.</td>
         </tr>
         <tr>
           <td>7</td>
           <td><strong>Seed shift split</strong></td>
           <td>3 evening, 4 night, 3 early-morning mentors.</td>
-          <td>Keep unless you want more seats for one region.</td>
+          <td>It covers 8:00 AM to midnight in New York and 1:00 PM to 5:00 AM in London in winter. Seed data only; another split is a change to one file.</td>
         </tr>
         <tr>
           <td>8</td>
           <td><strong>Clock override for reviewers</strong></td>
           <td><code>DEMO_NOW</code> environment variable.</td>
-          <td>Keep. It lets a reviewer see DST handling without reading tests.</td>
+          <td>It lets a reviewer see a clock change in the running app without reading tests. It is a development setting and has no place in a deployment.</td>
         </tr>
       </tbody>
     </table>
