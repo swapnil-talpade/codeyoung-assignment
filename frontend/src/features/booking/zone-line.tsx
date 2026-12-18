@@ -1,4 +1,5 @@
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { SkeletonText } from "@/components/ui/skeleton"
 import { ZonePicker } from "@/features/booking/zone-picker"
 import { formatReadings, type ZoneReading } from "@/lib/time"
 import { placeName } from "@/lib/zones"
@@ -7,13 +8,21 @@ interface ZoneLineProps {
   /** The zone the times on screen are in. */
   zone: string
   readings: ZoneReading[]
+  /** The times are still loading, so the server has not said how the zone reads yet. */
+  pending?: boolean
   /** A zone the server could not use, so the times fell back to `zone`. */
   rejectedZone: string | null
   onChange: (zone: string) => void
 }
 
 /** "Times are in [New York] time, EDT (UTC−4)": place, abbreviation and offset together. */
-export function ZoneLine({ zone, readings, rejectedZone, onChange }: ZoneLineProps) {
+export function ZoneLine({
+  zone,
+  readings,
+  pending = false,
+  rejectedZone,
+  onChange,
+}: ZoneLineProps) {
   const marks = formatReadings(readings)
 
   return (
@@ -25,8 +34,14 @@ export function ZoneLine({ zone, readings, rejectedZone, onChange }: ZoneLinePro
         <span className="mr-2">
           <ZonePicker zone={zone} onChange={onChange} />
         </span>
-        <span className="mr-1">{marks ? "time," : "time"}</span>
-        {marks ? <span>{marks}</span> : null}
+        <span className="mr-1">{marks || pending ? "time," : "time"}</span>
+        {marks ? (
+          <span>{marks}</span>
+        ) : pending ? (
+          <span>
+            <SkeletonText />
+          </span>
+        ) : null}
       </p>
       {rejectedZone ? (
         <Alert>

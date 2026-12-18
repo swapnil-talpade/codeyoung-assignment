@@ -9,6 +9,30 @@
     />
     <meta name="theme-color" content="#f6f8fb" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- The two fonts every screen is set in, asked for at once and not when the
+         stylesheet first needs them, so text is never drawn in a fallback font and then
+         set again. They are the files index.css loads, so each is fetched once. -->
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/node_modules/@fontsource-variable/atkinson-hyperlegible-next/files/atkinson-hyperlegible-next-latin-wght-normal.woff2"
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      crossorigin
+      href="/node_modules/@fontsource/zilla-slab/files/zilla-slab-latin-600-normal.woff2"
+    />
+    <!-- The paper colour (--paper in index.css), so the page is never white while the
+         stylesheet is on its way. -->
+    <style>
+      html {
+        background: #f6f8fb;
+      }
+    </style>
     <title>Book a free trial class</title>
   </head>
   <body>

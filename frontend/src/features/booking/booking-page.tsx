@@ -105,6 +105,7 @@ export function BookingPage() {
         <ZoneLine
           zone={shownZone}
           readings={activeDate ? zoneReadingsFor(days, activeDate) : []}
+          pending={slots.isPending}
           rejectedZone={rejectedZone}
           onChange={changeZone}
         />

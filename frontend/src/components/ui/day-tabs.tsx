@@ -3,6 +3,8 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 import { Tabs as TabsPrimitive } from "radix-ui"
 
+import { SkeletonText } from "@/components/ui/skeleton"
+
 // The timetable's header row: one ruled column per day. On a phone the row scrolls
 // sideways and the cut-off column shows there is more; from the sm breakpoint the days
 // wrap in weeks of seven, so each weekday keeps its column.
@@ -20,6 +22,9 @@ function DayTabs({
   )
 }
 
+const dayTabListClasses =
+  "relative flex overflow-x-auto overscroll-x-contain border-b border-border sm:grid sm:grid-cols-7 sm:overflow-visible"
+
 function DayTabList({
   className,
   ...props
@@ -27,10 +32,7 @@ function DayTabList({
   return (
     <TabsPrimitive.List
       data-slot="day-tab-list"
-      className={cn(
-        "relative flex overflow-x-auto overscroll-x-contain border-b border-border sm:grid sm:grid-cols-7 sm:overflow-visible",
-        className
-      )}
+      className={cn(dayTabListClasses, className)}
       {...props}
     />
   )
@@ -99,4 +101,34 @@ function DayTabPanel({
   )
 }
 
-export { DayTabs, DayTabList, DayTab, DayTabPanel }
+/**
+ * The header row while its days are loading: the same ruled columns, built from the
+ * same classes as the real row so the two cannot drift apart, with bars for the words.
+ */
+function DayTabListSkeleton({
+  count,
+  className,
+  ...props
+}: React.ComponentProps<"div"> & { count: number }) {
+  return (
+    <div
+      data-slot="day-tab-list-skeleton"
+      aria-hidden
+      className={cn(dayTabListClasses, "pointer-events-none overflow-x-hidden", className)}
+      {...props}
+    >
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} className={dayTabVariants()}>
+          <span className="font-semibold">
+            <SkeletonText className="w-12" />
+          </span>
+          <span className="text-sm">
+            <SkeletonText className="w-10" />
+          </span>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export { DayTabs, DayTabList, DayTab, DayTabPanel, DayTabListSkeleton }

@@ -1,7 +1,7 @@
 import { screen, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
-import { errorResponse, jsonResponse, mockApi } from "@/test/fetch-mock"
+import { errorResponse, heldAnswer, jsonResponse, mockApi } from "@/test/fetch-mock"
 import { fullyBookedSlots, londonAutumnSlots, newYorkSlots } from "@/test/fixtures"
 import { renderApp } from "@/test/render-app"
 
@@ -28,6 +28,25 @@ describe("the slot picker", () => {
     expect(requests).toHaveLength(1)
     expect(requests[0].url.searchParams.get("tz")).toBe("America/New_York")
     expect(document.title).toBe("Book a free trial class")
+  })
+
+  it("has its title and zone in place while the times load, and says they are loading", async () => {
+    const slots = heldAnswer(jsonResponse(200, newYorkSlots()))
+    mockApi({ "GET /api/slots": slots.answer })
+    renderApp("/?tz=America%2FNew_York")
+
+    const title = await screen.findByRole("heading", { level: 1, name: "Book a free trial class" })
+    expect(screen.getByRole("button", { name: "Time zone: New York" })).toBeInTheDocument()
+    expect(screen.getByText("Loading times")).toBeInTheDocument()
+    // The placeholder timetable is for the eye only.
+    expect(screen.queryByRole("list")).not.toBeInTheDocument()
+
+    slots.release()
+
+    expect(await screen.findByRole("tab", { name: "Tue 16 March, 5 open" })).toBeInTheDocument()
+    expect(screen.getByText("EDT (UTC−4)")).toBeInTheDocument()
+    expect(screen.queryByText("Loading times")).not.toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 1 })).toBe(title)
   })
 
   it("names the zone with its place, abbreviation and offset", async () => {

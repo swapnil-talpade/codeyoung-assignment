@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import type { MentorSchedule } from "@/api/types"
 import { SCHEDULE_REFRESH_MS } from "@/features/mentor/queries"
-import { errorResponse, jsonResponse, mockApi } from "@/test/fetch-mock"
+import { errorResponse, heldAnswer, jsonResponse, mockApi } from "@/test/fetch-mock"
 import { ananyaSchedule, emptySchedule } from "@/test/fixtures"
 import { renderApp } from "@/test/render-app"
 
@@ -44,6 +44,22 @@ describe("the mentor roster", () => {
     ).toHaveFocus()
   })
 
+  it("says the list is loading until it arrives", async () => {
+    const answer = heldAnswer(jsonResponse(200, MENTORS))
+    mockApi({ "GET /api/mentors": answer.answer })
+    renderApp("/mentor")
+
+    expect(await screen.findByText("Loading mentors")).toBeInTheDocument()
+    // The placeholder rows are for the eye only.
+    expect(screen.queryByRole("list")).not.toBeInTheDocument()
+
+    answer.release()
+
+    expect(await screen.findByRole("link", { name: "Ananya Iyer" })).toBeInTheDocument()
+    expect(screen.queryByText("Loading mentors")).not.toBeInTheDocument()
+    expect(within(screen.getByRole("list", { name: "Mentors" })).getAllByRole("link")).toHaveLength(2)
+  })
+
   it("offers to try again when the list cannot be loaded", async () => {
     mockApi({ "GET /api/mentors": errorResponse(500, "INTERNAL_ERROR", "Oops") })
     renderApp("/mentor")
@@ -56,6 +72,26 @@ describe("the mentor roster", () => {
 })
 
 describe("a mentor's classes", () => {
+  it("says the classes are loading, with the way back already there", async () => {
+    const answer = heldAnswer(jsonResponse(200, ananyaSchedule()))
+    mockApi({ "GET /api/mentors/4/bookings": answer.answer })
+    renderApp("/mentor/4")
+
+    // What a screen reader is told; on screen the title's place is held by a bar.
+    const title = await screen.findByRole("heading", { level: 1, name: "Mentor classes" })
+    expect(screen.getByRole("link", { name: "Choose another mentor" })).toBeInTheDocument()
+    expect(screen.getByText("Loading classes")).toBeInTheDocument()
+    expect(screen.queryByRole("list")).not.toBeInTheDocument()
+
+    answer.release()
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Ananya Iyer's classes" }),
+    ).toBe(title)
+    expect(screen.queryByText("Loading classes")).not.toBeInTheDocument()
+    expect(screen.getByRole("list", { name: "Your next two weeks" })).toBeInTheDocument()
+  })
+
   it("shows the times in India time", async () => {
     await openAnanya()
 

@@ -27,6 +27,18 @@ export function errorResponse(
   return jsonResponse(status, { error: { code, message, details } })
 }
 
+/**
+ * An answer the server takes its time over: the request stays open until `release` is
+ * called, so a test can look at the page while it is still loading.
+ */
+export function heldAnswer(reply: Reply) {
+  let release = () => {}
+  const sent = new Promise<Reply>((resolve) => {
+    release = () => resolve(reply)
+  })
+  return { answer: () => sent, release }
+}
+
 /** What fetch rejects with when the server cannot be reached. */
 export function networkFailure(): Error {
   return new TypeError("Failed to fetch")

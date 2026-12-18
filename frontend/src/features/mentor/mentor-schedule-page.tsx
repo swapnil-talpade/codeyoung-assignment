@@ -6,11 +6,12 @@ import type { MentorSchedule } from "@/api/types"
 import { LoadError } from "@/components/load-error"
 import { Page } from "@/components/page"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
-import { Skeleton } from "@/components/ui/skeleton"
+import { SkeletonFrame, SkeletonSentence } from "@/components/ui/skeleton"
 import { TextLink } from "@/components/ui/text-link"
 import { mentorScheduleQuery } from "@/features/mentor/queries"
-import { ScheduleDay } from "@/features/mentor/schedule-day"
+import { ScheduleDay, ScheduleDaySkeleton } from "@/features/mentor/schedule-day"
 import { hasClasses, mentorReadings } from "@/features/mentor/schedule-logic"
+import { EXPECTED_DAYS } from "@/lib/horizon"
 import { describeZone } from "@/lib/time"
 import { placeName } from "@/lib/zones"
 
@@ -42,19 +43,24 @@ function MentorScheduleView({ mentorId }: { mentorId: number }) {
 
   if (query.isPending) {
     return (
-      <Page title="Mentor classes">
-        <div className="flex flex-col" aria-busy="true">
-          <p className="sr-only">Loading classes</p>
-          {Array.from({ length: 3 }, (_, index) => (
-            <div key={index} className="flex flex-col gap-3 border-t border-border py-4">
-              <Skeleton className="h-5 w-44" />
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Skeleton className="h-36" />
-                <Skeleton className="h-36" />
-              </div>
-            </div>
-          ))}
-        </div>
+      <Page
+        title="Mentor classes"
+        headingPending
+        aside={<RosterLink>Choose another mentor</RosterLink>}
+        lead={
+          <p>
+            <SkeletonSentence widths={["w-56", "w-36"]} />
+          </p>
+        }
+      >
+        <SkeletonFrame label="Loading classes" className="flex flex-col gap-6">
+          <ol className="flex flex-col">
+            {Array.from({ length: EXPECTED_DAYS }, (_, index) => (
+              <ScheduleDaySkeleton key={index} />
+            ))}
+          </ol>
+          <RefreshNote />
+        </SkeletonFrame>
       </Page>
     )
   }
@@ -98,10 +104,16 @@ function Schedule({ schedule, refreshFailed }: { schedule: MentorSchedule; refre
         </Alert>
       )}
 
-      <p className="text-sm text-muted-foreground">
-        This page checks for new bookings every 30 seconds.
-      </p>
+      <RefreshNote />
     </>
+  )
+}
+
+function RefreshNote() {
+  return (
+    <p className="text-sm text-muted-foreground">
+      This page checks for new bookings every 30 seconds.
+    </p>
   )
 }
 

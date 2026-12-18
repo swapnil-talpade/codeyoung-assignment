@@ -383,7 +383,7 @@ frontend/
     components/         <span class="c"># layout, page shell, screen-reader announcer</span>
     features/booking/   <span class="c"># the parent's flow: timetable, details form, confirmation</span>
     features/mentor/    <span class="c"># the mentor dashboard</span>
-    lib/                <span class="c"># wall-clock formatting, time zone list</span>
+    lib/                <span class="c"># wall-clock formatting, time zone list, days to draw while loading</span>
     test/               <span class="c"># fixtures and a fetch mock</span>
 docs/tech-design.html
 README.md  TRANSCRIPT.md  Makefile  .env.example</code></pre>
@@ -1298,10 +1298,20 @@ flowchart TB
   <ul>
     <li><strong>Components:</strong> shadcn/ui components on Radix primitives, restyled through the design tokens in <code>frontend/src/index.css</code>. Pages are built only from the components in <code>frontend/src/components/ui/</code>. The ones the kit lacked (time slot, day tabs, seat, highlight, page title, text link) were added there in the same style. The token file clears Tailwind's default palette, so a colour, radius or shadow outside the system does not exist.</li>
     <li><strong>Colour:</strong> Paper <code>#F6F8FB</code> and Sheet <code>#FFFFFF</code> for surfaces, Ink <code>#14213D</code> for text, Highlighter <code>#FFDF3D</code> for the chosen time, Pen blue <code>#2348C7</code> for links and focus, Tick green <code>#17795A</code> for a confirmed class, Red pen <code>#B3261E</code> for errors.</li>
-    <li><strong>Type:</strong> Atkinson Hyperlegible Next for text and times, because its slashed zero and distinct 1, l and I suit a page of times and links. Zilla Slab for headings. Both are bundled with the app, so nothing loads from a font service.</li>
+    <li><strong>Type:</strong> Atkinson Hyperlegible Next for text and times, because its slashed zero and distinct 1, l and I suit a page of times and links. Zilla Slab for headings. Both are bundled with the app, so nothing loads from a font service, and the two files every screen uses are preloaded from the HTML, so text is not drawn in a fallback font and then set again.</li>
     <li><strong>The cap as structure:</strong> on the mentor's dashboard a day with a class is drawn as two seats, filled or open, so the daily limit is seen and not only counted.</li>
-    <li><strong>Accessibility:</strong> every control is reachable by keyboard with a visible focus ring, changes are announced through one live region, and the only animation (the highlighter wiping in) is skipped when the device asks for reduced motion. An axe scan of the booking, confirmation and mentor screens at 360 and 1280 pixels wide reports no violations.</li>
+    <li><strong>Accessibility:</strong> every control is reachable by keyboard with a visible focus ring, changes are announced through one live region, and the animations (the highlighter wiping in, a placeholder fading in and pulsing) are skipped when the device asks for reduced motion. An axe scan of the booking, confirmation and mentor screens at 360 and 1280 pixels wide reports no violations.</li>
   </ul>
+
+  <h3>While a page loads</h3>
+  <p>A refresh used to pass through three pictures in about 50 milliseconds: an empty page, grey placeholders in one layout, then the content in another, sometimes with the heading set in a fallback font first. Each change is small, and together they read as a flicker. Four rules remove it.</p>
+  <ul>
+    <li><strong>A placeholder is the screen's own frame.</strong> Each loading state is built from the same wrappers as the loaded one, with a bar where each run of words will be. The bar sits inside the element the words will be in and is sized in <code>em</code>, so the line already has the height the words will give it. A long sentence is drawn as two bars, which wrap on a phone about where the words will.</li>
+    <li><strong>Nothing is drawn only to be taken away.</strong> A placeholder holds its room from the first frame and stays invisible for 150 milliseconds, then fades in. An answer that arrives sooner replaces it unseen, so the page goes from its heading straight to its content. A slower answer gets the placeholder, pulsing.</li>
+    <li><strong>What is known is shown at once, where it will stay.</strong> The booking page's title, lead and zone picker and the mentor page's link back do not wait for data. Words that do depend on it, such as the child's name in the confirmation's title, have their place held by a bar in the same heading, and the confirmation's placeholder already carries its fixed labels ("Class link", "Child", "Booked by"). A screen reader is given a plain title and one line ("Loading times"), and the placeholder rows are hidden from it.</li>
+    <li><strong>The first frame is already in the page's colour and fonts.</strong> The paper colour is set in the HTML itself and the two fonts are preloaded.</li>
+  </ul>
+  <p>Measured in headless Chrome at 360 and 1280 pixels wide, with the answer held back and then released: on the booking page for New York, the confirmation and the roster, no part of the page changes position or size when the content arrives. What cannot be known in advance still changes the height: how many times a day has in another zone, a mentor's day that has classes (drawn while loading as a day without), and a schedule with no classes at all, which collapses to one notice.</p>
 
   <h3>The parent's booking flow</h3>
   <p>One page with three steps (time, details, confirmation), then a confirmation URL. The sketch shows the first step for a parent in New York.</p>
@@ -1340,7 +1350,7 @@ flowchart TB
     <table>
       <thead><tr><th>Situation</th><th>What the parent sees</th><th>What they can do next</th></tr></thead>
       <tbody>
-        <tr><td>Slots are loading</td><td>Placeholder rows in the shape of the list</td><td>Wait</td></tr>
+        <tr><td>Slots are loading</td><td>The title, lead and zone picker at once. If the answer takes longer than 150 milliseconds, the timetable's frame with bars for its days and times</td><td>Wait, or change the time zone</td></tr>
         <tr><td>Slots failed to load</td><td>"We couldn't load times just now"</td><td>Retry</td></tr>
         <tr><td>A day with every slot full</td><td>The date marked "Full"; on opening it, "All mentors are booked on Monday 15 March"</td><td>Jump to the next available time, named in the message</td></tr>
         <tr><td>A day when no mentor works</td><td>"No classes run on Wednesday 17 March"</td><td>Jump to the nearest open time, named in the message</td></tr>
@@ -1415,7 +1425,7 @@ flowchart TB
       <thead><tr><th>Situation</th><th>What the mentor sees</th></tr></thead>
       <tbody>
         <tr><td>Opening <code>/mentor</code></td><td>The roster of ten mentors to choose from</td></tr>
-        <tr><td>Classes are loading, or failed to load</td><td>Placeholder rows; on failure, "We couldn't load your classes" with a retry</td></tr>
+        <tr><td>Classes are loading, or failed to load</td><td>The link back to the roster at once and, if the answer takes longer than 150 milliseconds, fifteen placeholder days; on failure, "We couldn't load your classes" with a retry</td></tr>
         <tr><td>No classes in the next 14 days</td><td>"No trial classes booked yet"</td></tr>
         <tr><td>A day with one class</td><td>"1 of 2", the class, and an open seat beside it</td></tr>
         <tr><td>A day at the cap</td><td>"2 of 2, full" beside the date</td></tr>
@@ -1438,7 +1448,7 @@ flowchart TB
         <tr><td class="nowrap">API tests</td><td>The happy path, each error code, an idempotent replay, the duplicate-email rule, the response shapes, inputs at the edges (dates and ids too large to compute with, names with line breaks), and the mentor schedule: grouping by India date, the daily count, the derived completed status</td><td>FastAPI's test client with a temporary database and a fixed clock</td></tr>
         <tr><td class="nowrap">Concurrency tests</td><td>The three cases in <a href="#concurrency">section 10</a></td><td>Real threads against a file database</td></tr>
         <tr><td class="nowrap">Constraint tests</td><td>Each unique index rejects the row it exists to reject</td><td>Direct inserts that bypass the service</td></tr>
-        <tr><td class="nowrap">Frontend tests</td><td>Time formatting, the slot rules, the API client's error handling, and each screen's states: the timetable, the full-time notice, form validation, every booking error and its recovery, the confirmation page, the mentor dashboard's seats and cap</td><td>Vitest and Testing Library with a mocked <code>fetch</code></td></tr>
+        <tr><td class="nowrap">Frontend tests</td><td>Time formatting, the slot rules, the API client's error handling, and each screen's states: what each shows and tells a screen reader while it loads, the timetable, the full-time notice, form validation, every booking error and its recovery, the confirmation page, the mentor dashboard's seats and cap</td><td>Vitest and Testing Library with a mocked <code>fetch</code></td></tr>
       </tbody>
     </table>
   </div>

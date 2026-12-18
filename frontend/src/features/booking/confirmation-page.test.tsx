@@ -1,7 +1,7 @@
-import { screen } from "@testing-library/react"
+import { isInaccessible, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
-import { errorResponse, jsonResponse, mockApi } from "@/test/fetch-mock"
+import { errorResponse, heldAnswer, jsonResponse, mockApi } from "@/test/fetch-mock"
 import { booking } from "@/test/fixtures"
 import { renderApp } from "@/test/render-app"
 
@@ -32,6 +32,26 @@ describe("the confirmation page", () => {
     ).toBeInTheDocument()
     expect(screen.getByText(LINK)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Open class link" })).toHaveAttribute("href", LINK)
+  })
+
+  it("says the booking is loading, and keeps the same title for it when it arrives", async () => {
+    const answer = heldAnswer(jsonResponse(200, booking()))
+    mockApi({ "GET /api/bookings/bk_9f3KqT7xLm2VbN4c": answer.answer })
+    renderApp(PATH)
+
+    // What a screen reader is told; on screen the title's place is held by a bar.
+    const title = await screen.findByRole("heading", { level: 1, name: "Your trial class" })
+    expect(screen.getByText("Loading your booking")).toBeInTheDocument()
+    // The placeholder sheet already says "Class link", but only to the eye.
+    expect(isInaccessible(screen.getByText("Class link"))).toBe(true)
+
+    answer.release()
+
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Leo's class is booked" }),
+    ).toBe(title)
+    expect(screen.queryByText("Loading your booking")).not.toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 2, name: "Class link" })).toBeInTheDocument()
   })
 
   it("copies the class link and says so", async () => {

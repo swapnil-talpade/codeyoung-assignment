@@ -43,6 +43,26 @@
       background-size: 0% var(--highlight-height, 100%);
     }
   }
+
+  /* A placeholder waits 150ms and then fades in, slowly at first. An answer that comes
+     sooner replaces it before it is seen; one that takes longer gets a placeholder
+     whose bars pulse. Under reduced motion it waits, then simply appears. */
+  --animate-skeleton-frame: skeleton-appear 300ms ease-in 150ms backwards;
+  --animate-skeleton:
+    skeleton-appear 300ms ease-in 150ms backwards,
+    skeleton-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) 450ms infinite;
+
+  @keyframes skeleton-appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes skeleton-pulse {
+    50% {
+      opacity: 0.5;
+    }
+  }
 }
 
 @theme inline {

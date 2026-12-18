@@ -12,7 +12,12 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Highlight } from "@/components/ui/highlight"
 import { Separator } from "@/components/ui/separator"
-import { Skeleton } from "@/components/ui/skeleton"
+import {
+  Skeleton,
+  SkeletonFrame,
+  SkeletonSentence,
+  SkeletonText,
+} from "@/components/ui/skeleton"
 import { TextLink } from "@/components/ui/text-link"
 import { CopyLinkButton } from "@/features/booking/copy-link-button"
 import { bookingQuery } from "@/features/booking/queries"
@@ -55,13 +60,13 @@ export function ConfirmationPage() {
 
   if (query.isPending) {
     return (
-      <Page title="Your trial class">
-        <Card className="flex flex-col gap-3" aria-busy="true">
-          <p className="sr-only">Loading your booking</p>
-          <Skeleton className="h-6 w-48" />
-          <Skeleton className="h-10 w-72 max-w-full" />
-          <Skeleton className="h-4 w-56" />
-        </Card>
+      <Page
+        title="Your trial class"
+        headingPending
+        badge={<Skeleton className="h-7 w-28 rounded-sm" />}
+      >
+        {foundAgain ? <FoundAgainNotice /> : null}
+        <ConfirmationSkeleton />
       </Page>
     )
   }
@@ -164,6 +169,75 @@ function Confirmation({ booking }: { booking: Booking }) {
         </p>
       ) : null}
     </>
+  )
+}
+
+/**
+ * The confirmation while the booking is loading: the same sheet, with the words that
+ * never change already written and bars for the rest, so the page is already the size
+ * it will be. Keep its wrappers in step with `Confirmation` and `ClassLink`.
+ */
+function ConfirmationSkeleton() {
+  return (
+    <SkeletonFrame label="Loading your booking" className="flex flex-col gap-6">
+      <Card className="flex flex-col gap-6">
+        <div className="flex flex-col gap-1">
+          <p className="font-heading text-xl font-medium">
+            <SkeletonText className="w-48" />
+          </p>
+          <p className="font-heading text-2xl font-semibold sm:text-3xl">
+            <SkeletonText className="w-[8.5em]" />
+          </p>
+          <p>
+            <SkeletonText className="w-56" />
+          </p>
+        </div>
+
+        <Separator />
+
+        <div className="flex flex-col gap-1">
+          <p>
+            <SkeletonText className="w-60" />
+          </p>
+          <p>
+            <SkeletonSentence widths={["w-44", "w-32"]} />
+          </p>
+          <p>
+            <SkeletonSentence widths={["w-60", "w-48"]} />
+          </p>
+        </div>
+
+        <Separator />
+
+        <div className="flex flex-col gap-2">
+          <p className="font-semibold">Class link</p>
+          <p>
+            <SkeletonSentence widths={["w-60", "w-36"]} />
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Skeleton className="h-11 w-34" />
+            <Skeleton className="h-11 w-38" />
+          </div>
+        </div>
+
+        <Separator />
+
+        <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[8rem_1fr]">
+          <dt className="text-muted-foreground">Child</dt>
+          <dd>
+            <SkeletonText className="w-28" />
+          </dd>
+          <dt className="text-muted-foreground">Booked by</dt>
+          <dd>
+            <SkeletonText className="w-64" />
+          </dd>
+        </dl>
+      </Card>
+
+      <p>
+        <SkeletonSentence widths={["w-64", "w-52"]} />
+      </p>
+    </SkeletonFrame>
   )
 }
 
